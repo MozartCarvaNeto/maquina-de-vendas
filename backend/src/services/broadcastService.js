@@ -110,6 +110,10 @@ function isConnectionError(error) {
     msg.includes('protocol error') ||
     msg.includes('target closed') ||
     msg.includes('disconnected') ||
+    msg.includes('not connected') ||
+    msg.includes('connection closed') ||
+    msg.includes('tempo esgotado') ||
+    msg.includes('timed out') ||
     msg.includes('execution context was destroyed') ||
     msg.includes('navigation')
   );

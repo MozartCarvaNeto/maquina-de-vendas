@@ -69,7 +69,7 @@ test('fechar com 515 (depois do QR) reabre sozinho e NÃO conta como queda', asy
 });
 
 test('motivos de desconexão viram o texto que o serviço já sabe tratar', async () => {
-  const casos = [[401, /LOGOUT/], [500, /UNPAIRED/], [411, /UNPAIRED/], [440, /CONFLICT/], [428, /código 428/]];
+  const casos = [[401, /LOGOUT/], [440, /CONFLICT/], [428, /código 428/]];
   for (const [codigo, regex] of casos) {
     sockets.length = 0;
     const c = novo(); let motivo = null;
@@ -79,6 +79,26 @@ test('motivos de desconexão viram o texto que o serviço já sabe tratar', asyn
     assert.match(motivo, regex, `código ${codigo}`);
     await c.destroy();
   }
+});
+
+test('sessão inválida (500): reconecta 3 vezes antes de pedir novo QR e zera ao conectar', async () => {
+  const fechar = async (codigo, abrirAntes = false) => {
+    sockets.length = 0;
+    const c = novo(); let motivo = null;
+    c.on('disconnected', (r) => { motivo = r; });
+    await c.initialize();
+    if (abrirAntes) sockets[0].ev.emit('connection.update', { connection: 'open' });
+    sockets[0].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: codigo } } } });
+    await c.destroy();
+    return motivo;
+  };
+  for (let i = 1; i <= 3; i += 1) assert.match(await fechar(500), /sessão instável.*tentativa/, `queda ${i}`);
+  assert.match(await fechar(500), /UNPAIRED/);
+  // depois de conectar de verdade o contador volta ao início
+  assert.match(await fechar(500), /sessão instável/);
+  await fechar(500, true);
+  assert.match(await fechar(500), /sessão instável/);
+  assert.match(await fechar(411), /sessão instável/);
 });
 
 test('mensagem recebida: texto, LID com telefone, anúncio, mídia e baixar de novo', async () => {

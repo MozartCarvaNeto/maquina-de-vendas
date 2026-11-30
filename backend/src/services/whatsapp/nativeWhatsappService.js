@@ -89,7 +89,8 @@ function withTimeout(promise, ms, label = 'timeout') {
 
 const NO_LID_REGEX = /no lid for user/i;
 const DEAD_PAGE_REGEX = /session closed|target closed|protocol error|execution context|browser has disconnected|page crashed/i;
-const CONNECTION_ERROR_REGEX = /session closed|target closed|protocol error|disconnected|execution context|not connected|navigation|page crashed/i;
+// Inclui erros de rede/tempo esgotado do Baileys: com a rede oscilando eles NÃO são culpa do contato e o disparo deve esperar e tentar de novo (não marcar falha).
+const CONNECTION_ERROR_REGEX = /session closed|target closed|protocol error|disconnected|execution context|not connected|navigation|page crashed|connection closed|connection failure|connection terminated|stream errored|timed out|tempo esgotado|econnreset|etimedout|enotfound|eai_again|socket hang up/i;
 
 class NativeWhatsappService {
   constructor() {
@@ -405,7 +406,9 @@ class NativeWhatsappService {
       return;
     }
 
-    const attempts = this.retryCounts.get(connectionId) || 0;
+    let attempts = this.retryCounts.get(connectionId) || 0;
+    // Baileys com sessão salva: continua tentando a cada 5 min em vez de desistir (rede/banco oscilando não pode exigir novo QR).
+    if (USE_BAILEYS && !forceNew && attempts >= MAX_AUTO_RETRIES) attempts = MAX_AUTO_RETRIES - 1;
     if (attempts >= MAX_AUTO_RETRIES) {
       this.retryCounts.delete(connectionId);
       await this.setStatus(connectionId, forceNew ? 'erro' : 'desconectado');

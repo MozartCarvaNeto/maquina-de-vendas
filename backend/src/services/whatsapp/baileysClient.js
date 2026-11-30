@@ -11,6 +11,8 @@
 const EventEmitter = require('events');
 const path = require('path');
 
+// Quantas vezes seguidas o WhatsApp devolveu "sessão inválida" (500) por conexão. Só depois de várias é que a sessão é considerada perdida.
+const badSessionCount = new Map();
 const WS_CLOSE = { loggedOut: 401, connectionReplaced: 440, restartRequired: 515, badSession: 500, multideviceMismatch: 411 };
 
 // Logger mudo (a biblioteca exige um objeto com esses métodos).
@@ -151,6 +153,7 @@ class BaileysClient extends EventEmitter {
     if (connection === 'open') {
       this.connected = true;
       this.restarts = 0;
+      badSessionCount.delete(this.clientId);
       this.info = { wid: { user: jidUser(sock.user && sock.user.id), _serialized: toWid(sock.user && sock.user.id) } };
       this.emit('authenticated');
       this.emit('ready');
@@ -178,6 +181,12 @@ class BaileysClient extends EventEmitter {
       }
       if (code === WS_CLOSE.loggedOut) return void this.emit('disconnected', 'LOGOUT');
       if (code === WS_CLOSE.badSession || code === WS_CLOSE.multideviceMismatch) {
+        // 500 também aparece em quedas de rede/instabilidade. Antes isso APAGAVA a sessão e exigia novo QR na primeira vez.
+        // Agora tenta reconectar algumas vezes com a sessão salva; só depois de 4 seguidas é que pede novo QR.
+        const n = (badSessionCount.get(this.clientId) || 0) + 1;
+        badSessionCount.set(this.clientId, n);
+        if (n < 4) return void this.emit('disconnected', `conexão fechada (sessão instável, código ${code}, tentativa ${n}/3)`);
+        badSessionCount.delete(this.clientId);
         return void this.emit('disconnected', `UNPAIRED (sessão inválida, código ${code})`);
       }
       if (code === WS_CLOSE.connectionReplaced) {
