@@ -15,7 +15,11 @@ function emptyForm() {
     variants: [''],
     audienceType: 'all',
     audienceStatus: '',
-    audienceListId: '',
+    audienceListIds: [],
+    orderMode: 'sequencial',
+    orderBlock: 1,
+    deprioritizeReceived: false,
+    lookbackDays: 0,
     scheduleType: 'now',
     scheduledAt: '',
     recurringInterval: 'semanal',
@@ -63,6 +67,7 @@ export default function Disparos() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm());
   const [audienceCount, setAudienceCount] = useState(null);
+  const [audienceHistory, setAudienceHistory] = useState(null);
   const [saving, setSaving] = useState(false);
   const [progressMap, setProgressMap] = useState({});
   const [expandedId, setExpandedId] = useState(null);
@@ -216,18 +221,39 @@ export default function Disparos() {
   }, [activeKey, expandedId, loadBroadcasts, loadRecipients]);
 
   function buildAudienceFilter() {
-    if (form.audienceType === 'list' && form.audienceListId) return { listId: form.audienceListId };
-    if (form.audienceType === 'status' && form.audienceStatus) return { status: form.audienceStatus };
-    return { all: true };
+    let filter;
+    if (form.audienceType === 'list' && form.audienceListIds.length) filter = { listIds: form.audienceListIds };
+    else if (form.audienceType === 'status' && form.audienceStatus) filter = { status: form.audienceStatus };
+    else filter = { all: true };
+    return {
+      ...filter,
+      order: {
+        mode: form.orderMode,
+        block: Number(form.orderBlock) || 1,
+        deprioritizeReceived: form.deprioritizeReceived,
+        lookbackDays: Number(form.lookbackDays) || 0
+      }
+    };
+  }
+
+  function toggleList(id) {
+    setForm((prev) => ({
+      ...prev,
+      audienceListIds: prev.audienceListIds.includes(id) ? prev.audienceListIds.filter((x) => x !== id) : [...prev.audienceListIds, id]
+    }));
+    setAudienceCount(null);
+    setAudienceHistory(null);
   }
 
   async function handlePreviewAudience() {
     try {
       const { data } = await api.post('/broadcasts/preview-audience', {
         audienceFilter: buildAudienceFilter(),
-        channel: form.channel
+        channel: form.channel,
+        withHistory: form.deprioritizeReceived
       });
       setAudienceCount(data.count);
+      setAudienceHistory(data.history || null);
     } catch (error) {
       alert(error.response?.data?.error || 'Não foi possível calcular o público.');
     }
@@ -256,6 +282,7 @@ export default function Disparos() {
       attachments: channel === 'whatsapp' ? prev.attachments.slice(0, 1) : prev.attachments
     }));
     setAudienceCount(null);
+    setAudienceHistory(null);
   }
 
   function handleAttachmentsChange(e) {
@@ -328,6 +355,14 @@ export default function Disparos() {
 
   async function handleCreate(e) {
     e.preventDefault();
+    if (form.audienceType === 'list' && form.audienceListIds.length === 0) {
+      alert('Marque pelo menos uma lista de leads (ou escolha outro público).');
+      return;
+    }
+    if (form.audienceType === 'status' && !form.audienceStatus) {
+      alert('Selecione o status do funil.');
+      return;
+    }
     setSaving(true);
 
     const cleanVariants = form.variants.map((v) => v.trim()).filter(Boolean);
@@ -916,16 +951,74 @@ export default function Disparos() {
               )}
 
               {form.audienceType === 'list' && (
-                <select value={form.audienceListId} onChange={(e) => setForm({ ...form, audienceListId: e.target.value })} required>
-                  <option value="">Selecione uma lista</option>
-                  {lists.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name} ({l.type === 'dynamic' ? 'dinâmica' : 'estática'})</option>
-                  ))}
-                </select>
+                <div className="audience-lists">
+                  <p className="hint-text">Marque uma ou mais listas. A ordem em que você marca é a ordem usada no envio em sequência e no intercalado.</p>
+                  {lists.length === 0 && <p className="hint-text">Você ainda não tem listas.</p>}
+                  {lists.map((l) => {
+                    const pos = form.audienceListIds.indexOf(l.id);
+                    return (
+                      <label key={l.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+                        <input type="checkbox" checked={pos >= 0} onChange={() => toggleList(l.id)} />
+                        <span>{pos >= 0 ? `${pos + 1}º · ` : ''}{l.name} ({l.type === 'dynamic' ? 'dinâmica' : 'estática'})</span>
+                      </label>
+                    );
+                  })}
+                </div>
               )}
 
-              <button type="button" className="btn-outline" onClick={handlePreviewAudience}>Ver tamanho do público</button>
+              <label>Ordem de envio</label>
+              <select value={form.orderMode} onChange={(e) => { setForm({ ...form, orderMode: e.target.value }); setAudienceHistory(null); }}>
+                <option value="sequencial">Em sequência (lista por lista, na ordem marcada)</option>
+                <option value="intercalar">Intercalar listas (alterna entre as listas)</option>
+                <option value="intercalar_aleatorio">Intercalar listas e sortear dentro de cada lista</option>
+                <option value="aleatorio">Aleatório (mistura todos os contatos)</option>
+              </select>
+              {(form.orderMode === 'intercalar' || form.orderMode === 'intercalar_aleatorio') && (
+                <>
+                  <label>Contatos de cada lista por vez</label>
+                  <input type="number" min="1" max="100" value={form.orderBlock} onChange={(e) => setForm({ ...form, orderBlock: e.target.value })} />
+                  <p className="hint-text">Ex.: 1 = um de cada lista por vez; 10 = dez da lista 1, dez da lista 2, e assim por diante.</p>
+                </>
+              )}
+
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+                <input type="checkbox" checked={form.deprioritizeReceived} onChange={(e) => { setForm({ ...form, deprioritizeReceived: e.target.checked }); setAudienceHistory(null); }} />
+                <span>Deixar por último quem já recebeu disparo (prioriza quem ainda não recebeu)</span>
+              </label>
+              {form.deprioritizeReceived && (
+                <>
+                  <label>Considerar disparos de</label>
+                  <select value={form.lookbackDays} onChange={(e) => { setForm({ ...form, lookbackDays: e.target.value }); setAudienceHistory(null); }}>
+                    <option value="7">Últimos 7 dias</option>
+                    <option value="15">Últimos 15 dias</option>
+                    <option value="30">Últimos 30 dias</option>
+                    <option value="60">Últimos 60 dias</option>
+                    <option value="90">Últimos 90 dias</option>
+                    <option value="0">Todo o histórico</option>
+                  </select>
+                  <p className="hint-text">Quem já recebeu vai para o fim da fila, começando por quem recebeu há mais tempo. Vale só para disparos do mesmo canal ({form.channel}).</p>
+                </>
+              )}
+
+              <button type="button" className="btn-outline" onClick={handlePreviewAudience}>Ver tamanho do público{form.deprioritizeReceived ? ' e histórico' : ''}</button>
               {audienceCount !== null && <p className="hint-text">Público elegível: <strong>{audienceCount}</strong> lead(s).</p>}
+              {audienceHistory && (
+                <div className="hint-text">
+                  <p>
+                    ✅ Nunca receberam: <strong>{audienceHistory.neverReceived}</strong> · ⏳ Já receberam: <strong>{audienceHistory.alreadyReceived}</strong> (vão para o fim da fila)
+                  </p>
+                  {audienceHistory.recentCampaigns.length > 0 && (
+                    <>
+                      <p>Últimos disparos deste canal:</p>
+                      <ul>
+                        {audienceHistory.recentCampaigns.map((c) => (
+                          <li key={c.id}>{c.name} — {new Date(c.date).toLocaleDateString('pt-BR')} · {c.sent} enviados · <strong>{c.overlap}</strong> deste público</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
 
               <label>Quando enviar?</label>
               <select value={form.scheduleType} onChange={(e) => setForm({ ...form, scheduleType: e.target.value })}>

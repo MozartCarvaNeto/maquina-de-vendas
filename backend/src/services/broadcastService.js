@@ -11,6 +11,7 @@ const { pickNextCallerNumber } = require('./dialerQueueService');
 const { buildListLeadWhere } = require('./leadListService');
 const whatsappDispatcher = require('./whatsapp/whatsappDispatcher');
 const { getSendGate, recordMessageSent } = require('./planService');
+const { normalizeOrder, orderLeadIds } = require('./broadcastOrder');
 
 const ATTACHMENTS_ROOT = path.join(__dirname, '../../uploads/broadcast-attachments');
 
@@ -121,6 +122,9 @@ function isConnectionError(error) {
 
 // Só as colunas que o disparo realmente usa (nome/telefone/e-mail/endereço para
 // as variáveis da mensagem). Evita baixar o lead inteiro a cada consulta.
+// Ordem de envio gravada ao fixar o público; disparos antigos (sem posição) seguem por leadId, como sempre foi.
+const RECIPIENT_ORDER = [{ position: 'asc' }, { leadId: 'asc' }];
+
 const AUDIENCE_SELECT = { id: true, name: true, phone: true, email: true, address: true };
 
 /**
@@ -130,7 +134,20 @@ const AUDIENCE_SELECT = { id: true, name: true, phone: true, email: true, addres
 async function buildAudienceWhere(userId, audienceFilter, channel) {
   let base;
 
-  if (audienceFilter?.listId) {
+  if (Array.isArray(audienceFilter?.listIds) && audienceFilter.listIds.length) {
+    // Várias listas: o público é a união delas (cada contato entra uma vez).
+    const ids = [...new Set(audienceFilter.listIds.map(String))];
+    const lists = await prisma.leadList.findMany({
+      where: { id: { in: ids }, userId },
+      select: { id: true, type: true, filterRules: true }
+    });
+    if (lists.length !== ids.length) {
+      const err = new Error('Uma das listas de leads informadas não foi encontrada');
+      err.status = 404;
+      throw err;
+    }
+    base = { OR: lists.map((list) => buildListLeadWhere(userId, list)) };
+  } else if (audienceFilter?.listId) {
     const list = await prisma.leadList.findFirst({
       where: { id: audienceFilter.listId, userId },
       select: { id: true, type: true, filterRules: true }
@@ -241,7 +258,7 @@ async function getBroadcastProgress(broadcastId, userId) {
         ? prisma.broadcastRecipient
             .findFirst({
               where: { broadcastCampaignId: broadcastId, status: { in: ['pendente', 'enviando'] } },
-              orderBy: { leadId: 'asc' },
+              orderBy: RECIPIENT_ORDER,
               select: { lead: { select: { name: true, phone: true, email: true } } }
             })
             .then((r) => r?.lead || null)
@@ -359,6 +376,49 @@ async function markPausedForConnection(broadcastId, note) {
  * Telefones/e-mails repetidos entram uma única vez (1 mensagem por pessoa).
  * Campanhas recorrentes refazem a lista no início de cada rodada.
  */
+/**
+ * leadId → quando o contato recebeu o último disparo (ms), olhando os OUTROS disparos do mesmo canal.
+ * lookbackDays = 0 considera todo o histórico.
+ */
+async function getLastReceivedMap(userId, channel, lookbackDays = 0, excludeBroadcastId = null) {
+  const where = {
+    status: 'enviado',
+    sentAt: lookbackDays > 0 ? { gte: new Date(Date.now() - lookbackDays * 86400000) } : { not: null },
+    broadcastCampaign: { userId, channel, ...(excludeBroadcastId ? { id: { not: excludeBroadcastId } } : {}) }
+  };
+  const rows = await prisma.broadcastRecipient.groupBy({ by: ['leadId'], where, _max: { sentAt: true } });
+  return new Map(rows.map((r) => [r.leadId, r._max.sentAt.getTime()]));
+}
+
+/**
+ * Resumo para a tela antes de criar o disparo: quantos do público já receberam disparo e em quais campanhas recentes.
+ */
+async function getHistoryPreview(userId, audienceFilter, channel, lookbackDays = 0) {
+  const where = await buildAudienceWhere(userId, audienceFilter, channel);
+  const audience = await prisma.lead.findMany({ where, select: { id: true } });
+  const audienceIds = new Set(audience.map((l) => l.id));
+  const lastReceived = await getLastReceivedMap(userId, channel, lookbackDays);
+  let alreadyReceived = 0;
+  for (const id of audienceIds) if (lastReceived.has(id)) alreadyReceived += 1;
+
+  const recent = await prisma.broadcastCampaign.findMany({
+    where: { userId, channel, recipients: { some: { status: 'enviado' } } },
+    orderBy: [{ lastRunAt: 'desc' }, { createdAt: 'desc' }],
+    take: 5,
+    select: { id: true, name: true, lastRunAt: true, createdAt: true }
+  });
+  const recentCampaigns = [];
+  for (const c of recent) {
+    const sent = await prisma.broadcastRecipient.findMany({
+      where: { broadcastCampaignId: c.id, status: 'enviado' },
+      select: { leadId: true }
+    });
+    const overlap = sent.reduce((n, r) => n + (audienceIds.has(r.leadId) ? 1 : 0), 0);
+    recentCampaigns.push({ id: c.id, name: c.name, date: c.lastRunAt || c.createdAt, sent: sent.length, overlap });
+  }
+  return { total: audienceIds.size, alreadyReceived, neverReceived: audienceIds.size - alreadyReceived, recentCampaigns };
+}
+
 async function ensureAudienceSnapshot(broadcast) {
   const filter = broadcast.audienceFilter && typeof broadcast.audienceFilter === 'object' ? broadcast.audienceFilter : {};
   const recurring = broadcast.scheduleType === 'recurring';
@@ -368,23 +428,37 @@ async function ensureAudienceSnapshot(broadcast) {
     await prisma.broadcastRecipient.deleteMany({ where: { broadcastCampaignId: broadcast.id } });
   }
 
-  const leads = await resolveAudience(broadcast.userId, filter, broadcast.channel, {
-    select: { id: true, phone: true, email: true }
-  });
+  const order = normalizeOrder(filter.order);
+  const select = { id: true, phone: true, email: true };
+  // Um grupo por lista escolhida (na ordem em que foram marcadas); sem listas, um grupo só.
+  const listIds = Array.isArray(filter.listIds) && filter.listIds.length ? [...new Set(filter.listIds.map(String))] : null;
+  const rawGroups = listIds
+    ? await Promise.all(listIds.map((listId) => resolveAudience(broadcast.userId, { listId }, broadcast.channel, { select })))
+    : [await resolveAudience(broadcast.userId, filter, broadcast.channel, { select })];
 
   const seen = new Set();
-  const rows = [];
+  const groups = [];
   let duplicates = 0;
-  for (const lead of leads) {
-    const key = broadcast.channel === 'email' ? String(lead.email || '').trim().toLowerCase() : phoneKey(lead.phone);
-    if (!key) continue;
-    if (seen.has(key)) {
-      duplicates += 1;
-      continue;
+  for (const leads of rawGroups) {
+    const ids = [];
+    for (const lead of leads) {
+      const key = broadcast.channel === 'email' ? String(lead.email || '').trim().toLowerCase() : phoneKey(lead.phone);
+      if (!key) continue;
+      if (seen.has(key)) {
+        duplicates += 1;
+        continue;
+      }
+      seen.add(key);
+      ids.push(lead.id);
     }
-    seen.add(key);
-    rows.push({ broadcastCampaignId: broadcast.id, leadId: lead.id, status: 'pendente' });
+    groups.push(ids);
   }
+
+  const lastReceived = order.deprioritizeReceived
+    ? await getLastReceivedMap(broadcast.userId, broadcast.channel, order.lookbackDays, broadcast.id)
+    : new Map();
+  const orderedIds = orderLeadIds(groups, order, lastReceived);
+  const rows = orderedIds.map((leadId, position) => ({ broadcastCampaignId: broadcast.id, leadId, status: 'pendente', position }));
 
   for (let i = 0; i < rows.length; i += 1000) {
     await prisma.broadcastRecipient.createMany({ data: rows.slice(i, i + 1000), skipDuplicates: true });
@@ -397,12 +471,13 @@ async function ensureAudienceSnapshot(broadcast) {
         ...filter,
         snapshotTakenAt: new Date().toISOString(),
         snapshotTotal: rows.length,
-        snapshotDuplicatesSkipped: duplicates
+        snapshotDuplicatesSkipped: duplicates,
+        snapshotAlreadyReceived: orderedIds.filter((id) => lastReceived.has(id)).length
       }
     }
   });
   broadcast.audienceFilter = { ...filter, snapshotTakenAt: new Date().toISOString() };
-  console.log(`📋 Disparo "${broadcast.name}": público fixado em ${rows.length} contato(s)${duplicates ? ` (${duplicates} repetido(s) ignorado(s))` : ''}.`);
+  console.log(`📋 Disparo "${broadcast.name}": ordem ${order.mode}${order.deprioritizeReceived ? ' + quem não recebeu primeiro' : ''}, público fixado em ${rows.length} contato(s)${duplicates ? ` (${duplicates} repetido(s) ignorado(s))` : ''}.`);
 }
 
 async function executeBroadcast(broadcastId) {
@@ -532,7 +607,7 @@ async function executeBroadcast(broadcastId) {
 
     const queue = await prisma.broadcastRecipient.findMany({
       where: { broadcastCampaignId: broadcast.id, status: 'pendente' },
-      orderBy: { leadId: 'asc' },
+      orderBy: RECIPIENT_ORDER,
       select: { id: true, leadId: true, lead: { select: { ...AUDIENCE_SELECT, optOut: true } } }
     });
     const leads = queue.map((q) => q.lead);
@@ -926,6 +1001,9 @@ module.exports = {
   pendingLeadWhere,
   countAudience,
   getBroadcastProgress,
+  __ensureAudienceSnapshot: ensureAudienceSnapshot, // usado só nos testes
+  getHistoryPreview,
+  getLastReceivedMap,
   isConnectionError,
   isRunActiveInProcess,
   stopBroadcastRun,

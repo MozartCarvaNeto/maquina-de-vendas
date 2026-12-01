@@ -3,11 +3,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const prisma = require('../config/db');
+const { normalizeOrder } = require('../services/broadcastOrder');
 const { getMessageQuota } = require('../services/planService');
 const { cleanButtons, cleanSuggestions } = require('../services/rcs/rcsProviders');
 const {
   executeBroadcast,
   countAudience,
+  getHistoryPreview,
   buildAudienceWhere,
   pendingLeadWhere,
   getBroadcastProgress,
@@ -96,7 +98,13 @@ exports.previewAudience = async (req, res, next) => {
     const { audienceFilter, channel } = req.body;
     // Conta no banco; não traz os leads só para contar.
     const count = await countAudience(req.userId, audienceFilter || {}, channel);
-    res.json({ count });
+    const payload = { count };
+    // Com "priorizar quem ainda não recebeu": mostra quantos já receberam e em quais campanhas recentes.
+    if (req.body.withHistory) {
+      const order = normalizeOrder(audienceFilter?.order);
+      payload.history = await getHistoryPreview(req.userId, audienceFilter || {}, channel, order.lookbackDays);
+    }
+    res.json(payload);
   } catch (error) {
     next(error);
   }
@@ -111,6 +119,13 @@ exports.create = async (req, res, next) => {
     const message = body.message;
     const variants = parseMaybeJson(body.variants, []);
     const audienceFilter = parseMaybeJson(body.audienceFilter, { all: true });
+    if (audienceFilter && typeof audienceFilter === 'object') {
+      if (Array.isArray(audienceFilter.listIds)) {
+        audienceFilter.listIds = [...new Set(audienceFilter.listIds.map(String))].slice(0, 30);
+        if (audienceFilter.listIds.length === 0) delete audienceFilter.listIds;
+      }
+      audienceFilter.order = normalizeOrder(audienceFilter.order);
+    }
     const scheduleType = body.scheduleType || 'now';
     const scheduledAt = body.scheduledAt;
     const recurringInterval = body.recurringInterval;
@@ -398,7 +413,7 @@ exports.getRecipients = async (req, res, next) => {
         prisma.broadcastRecipient.count({ where }),
         prisma.broadcastRecipient.findMany({
           where,
-          orderBy: { leadId: 'asc' },
+          orderBy: [{ position: 'asc' }, { leadId: 'asc' }],
           skip,
           take: pageSize,
           select: { leadId: true, lead: { select: { name: true, phone: true, email: true } } }

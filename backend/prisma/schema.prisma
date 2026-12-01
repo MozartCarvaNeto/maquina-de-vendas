@@ -628,8 +628,11 @@ model BroadcastRecipient {
   sentAt              DateTime?
   errorMessage        String?
   createdAt           DateTime          @default(now())
+  // Posição na fila de envio (definida ao fixar o público: sequencial, intercalado ou aleatório). Vazio = ordem antiga (por leadId).
+  position            Int?
 
   @@unique([broadcastCampaignId, leadId])
+  @@index([broadcastCampaignId, status, position])
   @@map("broadcast_recipients")
 }
 
