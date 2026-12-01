@@ -396,6 +396,17 @@ export default function Disparos() {
     }
   }
 
+  async function handleRetryFailed(id) {
+    if (!window.confirm('Reenfileirar os contatos que falharam por QUEDA (reinício, rede, conexão)? Números sem WhatsApp não voltam. Em casos de reinício, a mensagem pode já ter chegado a alguns, então ele pode receber repetida. O disparo ficará pausado até você clicar em Retomar.')) return;
+    try {
+      const { data } = await api.post(`/broadcasts/${id}/retry-failed`);
+      await loadBroadcasts();
+      alert(data.requeued > 0 ? `${data.requeued} contato(s) voltaram para a fila. Clique em Retomar para enviar.` : 'Nenhuma falha por queda para reenfileirar.');
+    } catch (error) {
+      alert(error.response?.data?.error || 'Não foi possível reenfileirar as falhas.');
+    }
+  }
+
   async function handleDelete(id) {
     if (!window.confirm('Excluir este disparo?')) return;
     try {
@@ -571,6 +582,11 @@ export default function Disparos() {
                             >
                               ↻ Atualizar
                             </button>
+                            {canManage && recipientTab === 'falhou' && progress.failed > 0 && (
+                              <button type="button" className="btn-outline" onClick={() => handleRetryFailed(b.id)}>
+                                🔁 Reenviar falhas por queda
+                              </button>
+                            )}
                           </div>
 
                           {loadingRecipients && <p className="hint-text">Carregando…</p>}

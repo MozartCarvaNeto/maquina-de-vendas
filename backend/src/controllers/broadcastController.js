@@ -308,6 +308,51 @@ exports.pauseResume = async (req, res, next) => {
   }
 };
 
+// Falhas causadas por QUEDA (reinício do sistema, rede, conexão fora do ar) voltam para a fila.
+// Nunca mexe em falha do contato ("Este número não possui WhatsApp", telefone inválido etc.).
+// Observação: no caso "Envio interrompido por queda/reinício" a mensagem pode ter chegado; por isso o reenvio é uma ação
+// manual e explícita (no máximo uma mensagem repetida por contato), e o disparo fica PAUSADO até o usuário clicar em Retomar.
+const RETRYABLE_FAILURE_PREFIXES = [
+  'Envio interrompido por queda',
+  'Tempo esgotado',
+  'Esta conexão de WhatsApp não está pronta',
+  'Sessão WhatsApp indisponível',
+  'Sessão WhatsApp não está conectada',
+  'WhatsApp not connected',
+  'Connection Closed'
+];
+
+exports.retryFailed = async (req, res, next) => {
+  try {
+    const broadcast = await prisma.broadcastCampaign.findFirst({
+      where: { id: req.params.id, userId: req.userId }
+    });
+    if (!broadcast) return res.status(404).json({ error: 'Disparo não encontrado' });
+    if (broadcast.isRunning || broadcast.status === 'enviando') {
+      return res.status(409).json({ error: 'Pause o disparo antes de reenfileirar as falhas.' });
+    }
+
+    const result = await prisma.broadcastRecipient.updateMany({
+      where: {
+        broadcastCampaignId: broadcast.id,
+        status: 'falhou',
+        OR: RETRYABLE_FAILURE_PREFIXES.map((p) => ({ errorMessage: { startsWith: p } }))
+      },
+      data: { status: 'pendente', errorMessage: null }
+    });
+
+    if (result.count > 0) {
+      await prisma.broadcastCampaign.update({
+        where: { id: broadcast.id },
+        data: { status: 'pausado', isRunning: false, runningNote: `${result.count} contato(s) que falharam por queda voltaram para a fila. Clique em Retomar.` }
+      });
+    }
+    res.json({ requeued: result.count });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.remove = async (req, res, next) => {
   try {
     const broadcast = await prisma.broadcastCampaign.findFirst({

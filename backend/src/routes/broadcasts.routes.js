@@ -55,6 +55,7 @@ router.get('/:id', broadcastController.getById);
 router.get('/:id/recipients', broadcastController.getRecipients);
 router.get('/:id/progress', broadcastController.getProgress);
 router.post('/:id/pause-resume', manager, broadcastController.pauseResume);
+router.post('/:id/retry-failed', manager, broadcastController.retryFailed);
 router.delete('/:id', manager, broadcastController.remove);
 
 module.exports = router;
