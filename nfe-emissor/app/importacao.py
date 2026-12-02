@@ -128,6 +128,8 @@ class Resultado:
     colunas_ignoradas: list = field(default_factory=list)
     avisos: list = field(default_factory=list)
     simulado: bool = False
+    reconhecidos: int = 0          # produtos que já existiam com outro código/descrição (mantido o código cadastrado)
+    ncm_padrao_aplicado: int = 0   # produtos que receberam o NCM padrão
 
     @property
     def com_erro(self) -> int:
@@ -489,8 +491,12 @@ def _buscar_atual(db, tipo: str, ident: str, fornecidos: dict):
                       (nome,)).fetchone() if nome else None
 
 
+from . import catalogo as _catalogo  # noqa: E402
+from .catalogo import norm_codigo  # noqa: E402
+
+
 def aplicar(db, tipo: str, registros, crt: str = "1", existentes: str = "atualizar", simular: bool = False,
-            cep_fn=None, ignoradas=()) -> Resultado:
+            cep_fn=None, ignoradas=(), ncm_padrao: str = "", por_descricao: bool = True) -> Resultado:
     """Valida e grava. `existentes`: 'atualizar' ou 'pular'. `simular`: valida tudo e não grava.
 
     Linha com problema é salva como cadastro incompleto (pendente=1, pendencias=o que falta). Em cadastro que
@@ -500,6 +506,10 @@ def aplicar(db, tipo: str, registros, crt: str = "1", existentes: str = "atualiz
     consulta = _ConsultaCep(cep_fn, res) if (tipo == "cliente" and cep_fn) else None
     tabela = "produtos" if tipo == "produto" else "clientes"
     prefixos = _PREFIXOS_PRODUTO if tipo == "produto" else _PREFIXOS_CLIENTE
+    ncm_padrao = so_digitos(ncm_padrao or "")
+    if len(ncm_padrao) != 8:
+        ncm_padrao = ""
+    cat = _catalogo.Catalogo(db, por_descricao) if tipo == "produto" else None
     try:
         for linha, bruto in registros:
             fornecidos = {c: v for c, v in bruto.items() if v not in ("", None)}
@@ -511,7 +521,23 @@ def aplicar(db, tipo: str, registros, crt: str = "1", existentes: str = "atualiz
                                           if tipo == "produto" else
                                           "Linha sem identificação: informe o CPF/CNPJ ou o nome do cliente."]))
                 continue
-            atual = _buscar_atual(db, tipo, ident, fornecidos)
+            if tipo == "produto":
+                atual = None
+                pid, como = cat.achar(ident if "codigo" in bruto and bruto.get("codigo") else "",
+                                      fornecidos.get("descricao", ""), fornecidos.get("ean", ""))
+                if pid is None and ident:
+                    pid, como = cat.achar(ident)
+                if pid is not None:
+                    atual = db.execute("SELECT * FROM produtos WHERE id = ?", (pid,)).fetchone()
+                    if como != "codigo" and norm_codigo(atual["codigo"]) != norm_codigo(ident):
+                        cat.guardar_apelido(pid, ident)
+                        res.reconhecidos += 1
+                    fornecidos["codigo"] = atual["codigo"]          # mantém o código JÁ cadastrado
+                if ncm_padrao and not fornecidos.get("ncm") and (atual is None or not (atual["ncm"] or "").strip()):
+                    fornecidos["ncm"] = ncm_padrao
+                    res.ncm_padrao_aplicado += 1
+            else:
+                atual = _buscar_atual(db, tipo, ident, fornecidos)
             if atual is not None and existentes == "pular" and not atual["pendente"]:
                 res.ignorados += 1
                 continue
@@ -563,8 +589,10 @@ def aplicar(db, tipo: str, registros, crt: str = "1", existentes: str = "atualiz
                 if erros and not pendencias:
                     res.ressalvas.append((linha, erros))
             else:
-                db.execute(f"INSERT INTO {tabela} ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
-                           list(dados.values()))
+                cur = db.execute(f"INSERT INTO {tabela} ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
+                                 list(dados.values()))
+                if cat is not None:
+                    cat.registrar(cur.lastrowid, dados["codigo"], dados["descricao"], dados.get("ean", ""))
                 res.criados += 1
             if pendencias:
                 res.pendentes += 1

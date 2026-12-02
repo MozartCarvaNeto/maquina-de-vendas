@@ -132,6 +132,16 @@ CREATE TABLE IF NOT EXISTS pedidos_importados (   -- evita importar o mesmo pedi
     UNIQUE (plataforma, externo_id)
 );
 
+CREATE TABLE IF NOT EXISTS produto_aliases (     -- outros códigos (de lojas/planilhas) que apontam para um produto já cadastrado
+    codigo_externo TEXT PRIMARY KEY COLLATE NOCASE,
+    produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ajustes (               -- preferências simples (NCM padrão da importação etc.)
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS log_sefaz (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nota_id INTEGER, operacao TEXT, ambiente TEXT,

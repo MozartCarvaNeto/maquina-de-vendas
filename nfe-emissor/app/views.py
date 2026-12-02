@@ -14,7 +14,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, r
 from . import security, servico, tenant
 from .integracoes import PLATAFORMAS, ErroIntegracao, importador
 from .integracoes import mercadolivre as ml
-from . import backup as backup_notas, importacao, logo
+from . import backup as backup_notas, catalogo, importacao, logo
 from .db import get_db
 from .nfe import tabelas as T
 from .nfe import tls
@@ -469,7 +469,7 @@ def api_busca_produtos():
     for t in _termos(q):
         where.append("(sem_acento(codigo) LIKE ? OR sem_acento(descricao) LIKE ? OR ncm LIKE ? OR ean LIKE ?)")
         args += [f"%{t}%", f"%{t}%", f"%{so_digitos(t) or t}%", f"%{so_digitos(t) or t}%"]
-    sql = "SELECT id, codigo, descricao, preco, ativo FROM produtos"
+    sql = "SELECT * FROM produtos"
     if where:
         sql += " WHERE " + " AND ".join(where)
     primeiro = sem_acento(q)
@@ -477,6 +477,8 @@ def api_busca_produtos():
     linhas = get_db().execute(sql, [*args, primeiro + "%", primeiro + "%", LIMITE_BUSCA + 1]).fetchall()
     return jsonify(
         itens=[{"id": r["id"], "preco": r["preco"],
+                "fiscal": {c: r[c] for c in ("descricao", "ncm", "cest", "ean", "cfop", "unidade", "origem",
+                                              "cst_icms", "aliq_icms")},
                 "rotulo": f"{r['codigo']} - {r['descricao']}{'' if r['ativo'] else ' (inativo)'}"}
                for r in linhas[:LIMITE_BUSCA]],
         mais=len(linhas) > LIMITE_BUSCA)
@@ -500,8 +502,93 @@ def produtos():
     sql = "SELECT * FROM produtos" + (" WHERE " + " AND ".join(onde) if onde else "")
     sql += " ORDER BY pendente DESC, ativo DESC, descricao LIMIT 500"
     n_pend = db.execute("SELECT COUNT(*) FROM produtos WHERE pendente = 1").fetchone()[0]
+    n_sem_ncm = db.execute("SELECT COUNT(*) FROM produtos WHERE ncm = '' OR ncm IS NULL").fetchone()[0]
+    n_dup = len(catalogo.grupos_duplicados(db))
     return render_template("produtos.html", produtos=db.execute(sql, args).fetchall(), q=q,
-                           so_pend=so_pend, n_pend=n_pend)
+                           so_pend=so_pend, n_pend=n_pend, n_sem_ncm=n_sem_ncm, n_dup=n_dup,
+                           ncm_padrao=catalogo.ncm_padrao(db),
+                           por_descricao=catalogo.reconhecer_por_descricao(db),
+                           crt=servico.carregar_empresa(db)["crt"])
+
+
+_CAMPOS_LOTE = ("ncm", "cest", "unidade", "origem", "cfop", "cst_icms", "aliq_icms",
+                "cst_pis", "aliq_pis", "cst_cofins", "aliq_cofins")
+
+
+@bp.post("/produtos/lote")
+@login_required
+def produtos_lote():
+    """Preenche os mesmos campos em vários produtos de uma vez (ex.: NCM em todos que estão sem)."""
+    db = get_db()
+    crt = servico.carregar_empresa(db)["crt"]
+    campos, erros = catalogo.validar_lote({c: _f(c) for c in _CAMPOS_LOTE}, crt)
+    if not campos:
+        erros.append("Preencha pelo menos um campo para aplicar.")
+    escopo = _f("escopo")
+    q = _f("q")
+    if escopo == "marcados":
+        ids = [int(x) for x in request.form.getlist("ids") if x.isdigit()]
+        if not ids:
+            erros.append("Marque os produtos que vão receber a alteração.")
+    elif escopo == "sem_ncm":
+        ids = [r["id"] for r in db.execute("SELECT id FROM produtos WHERE ncm = '' OR ncm IS NULL")]
+    elif escopo == "pendentes":
+        ids = [r["id"] for r in db.execute("SELECT id FROM produtos WHERE pendente = 1")]
+    elif escopo == "busca":
+        onde, args = [], []
+        if q:
+            onde.append("(codigo LIKE ? OR descricao LIKE ? OR ncm LIKE ?)")
+            args = [f"%{q}%"] * 3
+        if _f("filtro") == "pendentes":
+            onde.append("pendente = 1")
+        ids = [r["id"] for r in db.execute(
+            "SELECT id FROM produtos" + (" WHERE " + " AND ".join(onde) if onde else ""), args)]
+    else:
+        ids = []
+        erros.append("Escolha em quais produtos aplicar.")
+    if erros:
+        for e in erros:
+            flash(e, "erro")
+        return redirect(url_for("main.produtos", q=q or None, filtro=_f("filtro") or None))
+    n = catalogo.aplicar_lote(db, ids, campos, crt, so_vazios=_f("so_vazios") == "1")
+    db.commit()
+    flash(f"{n} produto(s) atualizado(s) em lote.", "ok")
+    return redirect(url_for("main.produtos", q=q or None, filtro=_f("filtro") or None))
+
+
+@bp.post("/produtos/ajustes")
+@login_required
+def produtos_ajustes():
+    """NCM padrão da importação e se reconhece produto repetido pela descrição."""
+    db = get_db()
+    ncm = so_digitos(_f("ncm_padrao"))
+    if ncm and len(ncm) != 8:
+        flash("O NCM padrão deve ter 8 dígitos.", "erro")
+        return redirect(url_for("main.produtos"))
+    catalogo.gravar_ajuste(db, "ncm_padrao", ncm)
+    catalogo.gravar_ajuste(db, "reconhecer_descricao", "1" if _f("reconhecer_descricao") == "1" else "0")
+    db.commit()
+    flash("Ajustes salvos.", "ok")
+    return redirect(request.referrer and url_for("main.produtos") or url_for("main.produtos"))
+
+
+@bp.route("/produtos/duplicados", methods=["GET", "POST"])
+@login_required
+def produtos_duplicados():
+    """Junta produtos repetidos (criados pelas importações antigas): fica o mais completo, as notas são religadas."""
+    db = get_db()
+    crt = servico.carregar_empresa(db)["crt"]
+    if request.method == "POST":
+        grupos = catalogo.grupos_duplicados(db)
+        marcados = {int(x) for x in request.form.getlist("grupo") if x.isdigit()}
+        removidos = 0
+        for g in grupos:
+            if g[0]["id"] in marcados:
+                removidos += catalogo.unificar(db, [r["id"] for r in g], crt)
+        db.commit()
+        flash(f"{removidos} produto(s) repetido(s) unificado(s). Os códigos antigos continuam sendo reconhecidos.", "ok")
+        return redirect(url_for("main.produtos_duplicados"))
+    return render_template("produtos_duplicados.html", grupos=catalogo.grupos_duplicados(db))
 
 
 def _ler_produto():
@@ -694,7 +781,7 @@ _IMPORTACAO = {
 
 def _tela_importacao(tipo, resultado=None):
     return render_template("importar.html", tipo=tipo, cfg=_IMPORTACAO[tipo], res=resultado,
-                           limite=importacao.MAX_LINHAS)
+                           limite=importacao.MAX_LINHAS, ncm_padrao=catalogo.ncm_padrao(get_db()))
 
 
 def _importar(tipo):
@@ -714,10 +801,17 @@ def _importar(tipo):
     cep_fn = None
     if tipo == "cliente":
         from .integracoes.importador import consultar_cep as cep_fn
+    ncm_pad = so_digitos(_f("ncm_padrao")) if tipo == "produto" else ""
+    if ncm_pad and len(ncm_pad) != 8:
+        flash("O NCM padrão deve ter 8 dígitos; foi ignorado nesta importação.", "erro")
+        ncm_pad = ""
+    if ncm_pad and _f("simular") != "1":
+        catalogo.gravar_ajuste(db, "ncm_padrao", ncm_pad)
     res = importacao.aplicar(
         db, tipo, registros, crt=servico.carregar_empresa(db)["crt"],
         existentes="pular" if _f("existentes") == "pular" else "atualizar",
-        simular=_f("simular") == "1", cep_fn=cep_fn, ignoradas=ignoradas)
+        simular=_f("simular") == "1", cep_fn=cep_fn, ignoradas=ignoradas, ncm_padrao=ncm_pad,
+        por_descricao=catalogo.reconhecer_por_descricao(db))
     return _tela_importacao(tipo, res)
 
 
@@ -791,8 +885,18 @@ def _ler_nota_form(db):
         erros.append("Intermediador: informe CNPJ válido e o identificador cadastrado no intermediador.")
 
     itens = []
-    for pid, qtd, vun in zip(request.form.getlist("produto_id"), request.form.getlist("quantidade"),
-                              request.form.getlist("valor_unitario")):
+    crt = servico.carregar_empresa(db)["crt"]
+    f = request.form
+    n = len(f.getlist("produto_id"))
+
+    def col(nome):                                     # listas paralelas (uma entrada por linha de item)
+        v = f.getlist(nome)
+        return v if len(v) == n else [""] * n
+    cols = {c: col("item_" + c) for c in ("descricao", "ncm", "cest", "ean", "cfop", "unidade", "origem",
+                                          "cst_icms", "aliq_icms")}
+    atualizar = col("item_atualizar")
+    for i, (pid, qtd, vun) in enumerate(zip(f.getlist("produto_id"), f.getlist("quantidade"),
+                                            f.getlist("valor_unitario"))):
         if not pid.strip():
             continue
         prod = db.execute("SELECT * FROM produtos WHERE id = ?", (pid,)).fetchone() if pid.isdigit() else None
@@ -808,13 +912,31 @@ def _ler_nota_form(db):
         except ValueError:
             erros.append(f"{prod['codigo']}: quantidade ou valor inválido.")
             continue
-        itens.append({
+        item = {
             "produto_id": prod["id"], "codigo": prod["codigo"], "descricao": prod["descricao"],
             "ncm": prod["ncm"], "cest": prod["cest"], "ean": prod["ean"], "cfop": prod["cfop"],
             "unidade": prod["unidade"], "quantidade": format(q, "f"), "valor_unitario": format(v, "f"),
             "origem": prod["origem"], "cst_icms": prod["cst_icms"], "aliq_icms": prod["aliq_icms"],
             "cst_pis": prod["cst_pis"], "aliq_pis": prod["aliq_pis"],
-            "cst_cofins": prod["cst_cofins"], "aliq_cofins": prod["aliq_cofins"]})
+            "cst_cofins": prod["cst_cofins"], "aliq_cofins": prod["aliq_cofins"]}
+        # correção feita na própria nota: vale para este item e (opcional) para o cadastro do produto
+        digitados = {c: cols[c][i].strip() for c in cols if cols[c][i].strip()}
+        desc = limpar_texto(digitados.pop("descricao", ""), 120)
+        ean = so_digitos(digitados.pop("ean", ""))
+        limpos, e = catalogo.validar_lote(digitados, crt)
+        if ean and len(ean) not in (8, 12, 13, 14):
+            e.append("GTIN/EAN deve ter 8, 12, 13 ou 14 dígitos.")
+        erros += [f"{prod['codigo']}: {m}" for m in e]
+        if desc:
+            limpos["descricao"] = desc
+        if ean:
+            limpos["ean"] = ean
+        mudou = {c: v for c, v in limpos.items() if str(item.get(c) or "") != str(v)}
+        if mudou and not e:
+            item.update(mudou)
+            if atualizar[i] != "0":
+                item["_cadastro"] = mudou                 # aplicado ao produto só quando a nota é salva
+        itens.append(item)
     if not itens:
         erros.append("Adicione ao menos um item.")
     return d, itens, erros
@@ -889,7 +1011,17 @@ def nota_form(nota_id=None):
             _flash_erros(erros)
             nota = {**(nota or {}), **d, "id": nota_id}
             return _tela_nota(db, nota, novos_itens, empresa)
+        corrigidos = 0
+        for it in novos_itens:
+            mudou = it.pop("_cadastro", None)
+            if mudou:
+                db.execute(f"UPDATE produtos SET {', '.join(c + '=?' for c in mudou)} WHERE id = ?",
+                           [*mudou.values(), it["produto_id"]])
+                catalogo.reavaliar(db, it["produto_id"], empresa["crt"])
+                corrigidos += 1
         nota_id = _salvar_nota(db, nota_id, d, novos_itens)
+        if corrigidos:
+            flash(f"{corrigidos} produto(s) corrigido(s) também no cadastro: valem para as próximas notas e importações.", "ok")
         flash("Nota salva como rascunho. Revise e clique em Emitir.", "ok")
         return redirect(url_for("main.nota", nota_id=nota_id))
 
@@ -1105,7 +1237,8 @@ def integracoes():
         "SELECT p.*, n.status nota_status FROM pedidos_importados p LEFT JOIN notas n ON n.id = p.nota_id "
         "ORDER BY p.id DESC LIMIT 20").fetchall()
     return render_template("integracoes.html", cartoes=cartoes, recentes=recentes,
-                           redirect_ml=_redirect_ml(), shopify_versao=PLATAFORMAS["shopify"].VERSAO_PADRAO)
+                           redirect_ml=_redirect_ml(), ncm_padrao=catalogo.ncm_padrao(db),
+                           shopify_versao=PLATAFORMAS["shopify"].VERSAO_PADRAO)
 
 
 @bp.post("/integracoes/<plataforma>")
@@ -1149,7 +1282,12 @@ def integracao_importar(plataforma):
     dias = int(request.form["dias"]) if request.form.get("dias", "").isdigit() else 30
     dias = min(max(dias, 1), 120)
     try:
-        r = importador.importar(db, plataforma, servico.carregar_empresa(db), _salvar_nota, dias)
+        ncm_pad = so_digitos(_f("ncm_padrao"))
+        if ncm_pad and len(ncm_pad) != 8:
+            flash("O NCM padrão deve ter 8 dígitos; foi ignorado nesta importação.", "erro")
+            ncm_pad = ""
+        r = importador.importar(db, plataforma, servico.carregar_empresa(db), _salvar_nota, dias,
+                                ncm_padrao=ncm_pad)
     except ErroIntegracao as exc:
         flash(str(exc), "erro")
         return redirect(url_for("main.integracoes") + f"#{plataforma}")

@@ -20,6 +20,8 @@
   {% if res.colunas_ignoradas %}
   <p><small>Colunas não reconhecidas (ignoradas): {{ res.colunas_ignoradas|join(', ') }}</small></p>
   {% endif %}
+  {% if res.reconhecidos %}<div class="alerta ok">{{ res.reconhecidos }} linha(s) tinham código diferente, mas o produto já existia (mesmo EAN ou mesma descrição): foi mantido o código já cadastrado, nada foi duplicado.</div>{% endif %}
+  {% if res.ncm_padrao_aplicado %}<div class="alerta ok">NCM padrão aplicado em {{ res.ncm_padrao_aplicado }} produto(s).</div>{% endif %}
   {% if res.codigos_automaticos %}<div class="alerta aviso">{{ res.codigos_automaticos }} linha(s) sem código receberam um código automático (IMP-...); você pode trocá-lo na edição.</div>{% endif %}
   {% if res.incompletos %}
   <h3>Salvos como incompletos <small>({{ 'seriam salvos' if res.simulado else 'já estão no cadastro, marcados como "incompleto"' }}: abra cada um em {{ cfg.grupo|capitalize }} e clique em "completar")</small></h3>
@@ -80,6 +82,13 @@
       <label class="campo g"><span>Arquivo (.csv ou .xlsx, até 5 MB e {{ limite }} linhas)</span>
         <input type="file" name="arquivo" accept=".csv,.xlsx,.xlsm,text/csv" required></label>
     </div>
+    {% if tipo == 'produto' %}
+    <div class="linha">
+      <label class="campo m"><span>NCM padrão (opcional)</span>
+        <input type="text" name="ncm_padrao" value="{{ ncm_padrao }}" inputmode="numeric" maxlength="8" pattern="\d{8}" placeholder="8 dígitos"></label>
+    </div>
+    <p><small>Usado nos produtos <strong>novos</strong> e nos que já existem <strong>sem NCM</strong> e vieram sem NCM na planilha. Quem já tem NCM ou traz NCM na planilha não é alterado. Fica guardado para as próximas importações.</small></p>
+    {% endif %}
     <p><strong>Se o {{ cfg.chave }} já estiver cadastrado:</strong><br>
       <label><input type="radio" name="existentes" value="atualizar" checked> atualizar os dados (colunas vazias não apagam nada)</label><br>
       <label><input type="radio" name="existentes" value="pular"> pular (não mexer no que já existe)</label></p>

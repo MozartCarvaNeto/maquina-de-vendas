@@ -5,8 +5,8 @@
 <h1>Integrações com lojas virtuais</h1>
 <p><small>Clique em <strong>Importar pedidos</strong> para buscar as vendas pagas dos últimos dias. Cada pedido vira um
 <strong>rascunho de nota</strong> (e um cliente, se ainda não existir) para você revisar, editar e emitir.
-Pedidos já importados não são duplicados. Produtos são ligados pelo <strong>SKU = código</strong> do produto cadastrado aqui;
-SKU desconhecido cria um produto <em>sem NCM</em> que você precisa completar. O CPF/CNPJ do cliente é obrigatório na NF-e:
+Pedidos já importados não são duplicados. Os produtos são reconhecidos pelo <strong>código (SKU)</strong>, por um código de loja já visto antes, pelo <strong>EAN</strong> ou pela <strong>descrição</strong>:
+se o produto já existe, o código cadastrado é mantido e nada é duplicado. Só produto realmente novo é criado, usando o <strong>NCM padrão</strong> abaixo (se informado; senão fica sem NCM para completar). O CPF/CNPJ do cliente é obrigatório na NF-e:
 pedidos sem documento válido não são importados.</small></p>
 
 {% for c in cartoes %}
@@ -41,6 +41,7 @@ pedidos sem documento válido não são importados.</small></p>
     <form method="post" action="{{ url_for('main.integracao_importar', plataforma=c.chave) }}" class="inline">
       {{ csrf() }}
       <label>Últimos <input type="number" name="dias" value="30" min="1" max="120" style="width:5em;display:inline"> dias</label>
+      <label>NCM padrão <input type="text" name="ncm_padrao" value="{{ ncm_padrao }}" inputmode="numeric" maxlength="8" pattern="\d{8}" placeholder="8 dígitos" style="width:8em;display:inline"></label>
       <button class="botao" type="submit">Importar pedidos</button></form>
   </div>
   {% if c.ultima %}<small>Última importação: {{ c.ultima|data_br }}</small>{% endif %}

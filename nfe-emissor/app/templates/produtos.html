@@ -13,13 +13,54 @@
   {% if so_pend %}<a href="{{ url_for('main.produtos') }}">Ver todos</a>{% else %}<a href="{{ url_for('main.produtos', filtro='pendentes') }}">Ver só os incompletos</a>{% endif %}</div>
 {% endif %}
 <section class="cartao">
+  <details {{ 'open' if n_sem_ncm }}>
+    <summary><strong>Editar em lote / NCM padrão</strong>{% if n_sem_ncm %} <span class="badge pendente">{{ n_sem_ncm }} sem NCM</span>{% endif %}</summary>
+    <form method="post" action="{{ url_for('main.produtos_lote') }}" id="lote">
+      {{ csrf() }}
+      <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="filtro" value="{{ 'pendentes' if so_pend }}">
+      <p><small>Preencha só o que quer mudar (campos em branco não alteram nada) e escolha onde aplicar.</small></p>
+      <div class="linha">
+        <label class="campo m"><span>NCM</span><input type="text" name="ncm" inputmode="numeric" maxlength="8" placeholder="8 dígitos"></label>
+        <label class="campo m"><span>CEST</span><input type="text" name="cest" inputmode="numeric" maxlength="7"></label>
+        <label class="campo m"><span>CFOP</span><input type="text" name="cfop" inputmode="numeric" maxlength="4"></label>
+        <label class="campo m"><span>Unidade</span><input type="text" name="unidade" maxlength="6"></label>
+        <label class="campo m"><span>Origem (0-8)</span><input type="text" name="origem" maxlength="1"></label>
+        <label class="campo m"><span>CST/CSOSN ICMS</span><input type="text" name="cst_icms" maxlength="3"></label>
+        <label class="campo m"><span>Alíq. ICMS %</span><input type="text" name="aliq_icms"></label>
+        <label class="campo m"><span>CST PIS</span><input type="text" name="cst_pis" maxlength="2"></label>
+        <label class="campo m"><span>Alíq. PIS %</span><input type="text" name="aliq_pis"></label>
+        <label class="campo m"><span>CST COFINS</span><input type="text" name="cst_cofins" maxlength="2"></label>
+        <label class="campo m"><span>Alíq. COFINS %</span><input type="text" name="aliq_cofins"></label>
+      </div>
+      <p><strong>Aplicar em:</strong><br>
+        <label><input type="radio" name="escopo" value="marcados" checked> só nos produtos marcados na lista abaixo</label><br>
+        <label><input type="radio" name="escopo" value="sem_ncm"> todos os produtos sem NCM ({{ n_sem_ncm }})</label><br>
+        <label><input type="radio" name="escopo" value="pendentes"> todos os incompletos ({{ n_pend }})</label><br>
+        <label><input type="radio" name="escopo" value="busca"> tudo o que aparece nesta busca/filtro (todas as páginas)</label></p>
+      <p><label><input type="checkbox" name="so_vazios" value="1" checked> não sobrescrever campos que já estão preenchidos</label></p>
+      <button class="botao" type="submit" data-confirm="Aplicar a alteração nos produtos escolhidos?">Aplicar em lote</button>
+    </form>
+    <hr>
+    <form method="post" action="{{ url_for('main.produtos_ajustes') }}">
+      {{ csrf() }}
+      <div class="linha">
+        <label class="campo m"><span>NCM padrão das importações</span>
+          <input type="text" name="ncm_padrao" value="{{ ncm_padrao }}" inputmode="numeric" maxlength="8" pattern="\d{8}" placeholder="8 dígitos"></label>
+      </div>
+      <p><label><input type="checkbox" name="reconhecer_descricao" value="1" {{ 'checked' if por_descricao }}> reconhecer produto repetido pela descrição (além do código e do EAN)</label></p>
+      <button class="botao secundario" type="submit">Salvar ajustes</button>
+      {% if n_dup %}<a class="botao secundario" href="{{ url_for('main.produtos_duplicados') }}">Unificar {{ n_dup }} grupo(s) de produtos repetidos</a>{% endif %}
+    </form>
+  </details>
+</section>
+<section class="cartao">
 <div class="rolagem">
 <table>
-  <thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th>ICMS</th><th>Preço</th><th></th></tr></thead>
+  <thead><tr><th><input type="checkbox" data-marcar-todos="ids" title="marcar todos"></th><th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th>ICMS</th><th>Preço</th><th></th></tr></thead>
   <tbody>
   {% for p in produtos %}
     <tr class="{{ 'inativo' if not p.ativo }}">
-      <td>{{ p.codigo }}</td><td>{{ p.descricao }}{% if p.pendente %} <span class="badge pendente" title="{{ p.pendencias }}">incompleto</span>{% endif %}</td><td>{{ p.ncm }}</td><td>{{ p.cfop }}</td><td>{{ p.cst_icms }}</td>
+      <td><input type="checkbox" name="ids" value="{{ p.id }}" form="lote"></td><td>{{ p.codigo }}</td><td>{{ p.descricao }}{% if p.pendente %} <span class="badge pendente" title="{{ p.pendencias }}">incompleto</span>{% endif %}</td><td>{{ p.ncm }}</td><td>{{ p.cfop }}</td><td>{{ p.cst_icms }}</td>
       <td class="num">R$ {{ p.preco|brl }}</td>
       <td class="acoes">
         <a href="{{ url_for('main.produto_form', pid=p.id) }}">{{ 'completar' if p.pendente else 'editar' }}</a>
@@ -27,7 +68,7 @@
       </td>
     </tr>
   {% else %}
-    <tr><td colspan="7" class="vazio">Nenhum produto cadastrado.</td></tr>
+    <tr><td colspan="8" class="vazio">Nenhum produto cadastrado.</td></tr>
   {% endfor %}
   </tbody>
 </table>

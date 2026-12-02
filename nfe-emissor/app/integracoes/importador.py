@@ -77,22 +77,37 @@ def _cliente(db, c, cep_fn, avisos):
 
 
 # ---------------------------------------------------------------- produtos
-def _produto(db, it, avisos):
-    sku = it["sku"]
-    prod = None
-    if sku:
-        prod = db.execute("SELECT * FROM produtos WHERE lower(codigo) = lower(?)", (sku,)).fetchone()
-    if prod is None:
+def _produto(db, it, avisos, cat=None, ncm_padrao="", crt="1"):
+    """Acha o produto já cadastrado (código, apelido, EAN ou descrição) e mantém o código dele.
+    Só cria um produto novo quando realmente não existe. `cat`: Catalogo reutilizado na importação inteira."""
+    from .. import catalogo
+    cat = cat or catalogo.Catalogo(db, catalogo.reconhecer_por_descricao(db))
+    sku = (it["sku"] or "").strip()
+    desc = limpar_texto(it["descricao"], 120)
+    pid, como = cat.achar(sku, desc, it.get("ean", "") if hasattr(it, "get") else "")
+    prod = db.execute("SELECT * FROM produtos WHERE id = ?", (pid,)).fetchone() if pid else None
+    if prod is not None:
+        if como != "codigo" and sku:
+            cat.guardar_apelido(pid, sku)                      # próxima vez já reconhece direto pelo código da loja
+    else:
         codigo = sku or "IMP-" + hashlib.sha1(it["descricao"].encode()).hexdigest()[:8].upper()
-        prod = db.execute("SELECT * FROM produtos WHERE codigo = ?", (codigo,)).fetchone()
-    if prod is None:
+        ncm = ncm_padrao or ""
         cur = db.execute("INSERT INTO produtos (codigo, descricao, ncm, preco, pendente, pendencias) "
                          "VALUES (?,?,?,?,1,'NCM deve ter 8 dígitos.')",
-                         (codigo, limpar_texto(it["descricao"], 120) or codigo, "", it["preco"]))
+                         (codigo, desc or codigo, ncm, it["preco"]))
+        cat.registrar(cur.lastrowid, codigo, desc or codigo)
+        if ncm:
+            catalogo.reavaliar(db, cur.lastrowid, crt)
+        else:
+            avisos.append(f"produto novo '{codigo}' criado sem NCM: complete em Produtos")
         prod = db.execute("SELECT * FROM produtos WHERE id = ?", (cur.lastrowid,)).fetchone()
-        avisos.append(f"produto novo '{codigo}' criado sem NCM: complete em Produtos")
-    elif not (prod["ncm"] or "").strip():
-        avisos.append(f"produto '{prod['codigo']}' está sem NCM")
+    if not (prod["ncm"] or "").strip():
+        if ncm_padrao:                                         # produto já existente e sem NCM: completa com o padrão
+            db.execute("UPDATE produtos SET ncm = ? WHERE id = ?", (ncm_padrao, prod["id"]))
+            catalogo.reavaliar(db, prod["id"], crt)
+            prod = db.execute("SELECT * FROM produtos WHERE id = ?", (prod["id"],)).fetchone()
+        else:
+            avisos.append(f"produto '{prod['codigo']}' está sem NCM")
     return prod
 
 
@@ -106,9 +121,9 @@ def _item_nota(prod, it):
 
 
 # ---------------------------------------------------------------- importação
-def importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn=None):
-    cep_fn = cep_fn or consultar_cep
+def importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn=None, cat=None, ncm_padrao=""):
     """Devolve ('ok'|'duplicado'|'ignorado', mensagem). salvar_nota(db, None, d, itens) -> nota_id."""
+    cep_fn = cep_fn or consultar_cep
     ja = db.execute("SELECT 1 FROM pedidos_importados WHERE plataforma=? AND externo_id=?",
                     (plataforma, p["externo_id"])).fetchone()
     if ja:
@@ -121,7 +136,8 @@ def importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn=None):
         return "ignorado", f"Pedido {p['numero']}: sem itens"
     avisos = []
     cliente_id = _cliente(db, {**c, "documento": doc}, cep_fn, avisos)
-    itens = [_item_nota(_produto(db, it, avisos), it) for it in p["itens"]]
+    crt = str(empresa["crt"]) if "crt" in empresa.keys() else "1"
+    itens = [_item_nota(_produto(db, it, avisos, cat, ncm_padrao, crt), it) for it in p["itens"]]
     frete, desc = Decimal(p["frete"]), Decimal(p["desconto"])
     soma = sum(Decimal(i["quantidade"]) * Decimal(i["valor_unitario"]) for i in itens)
     esperado = soma + frete - desc
@@ -147,7 +163,13 @@ def importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn=None):
     return "ok", "; ".join(avisos)
 
 
-def importar(db, plataforma, empresa, salvar_nota, dias=30, cep_fn=None):
+def importar(db, plataforma, empresa, salvar_nota, dias=30, cep_fn=None, ncm_padrao=""):
+    from .. import catalogo
+    ncm_padrao = catalogo.so_digitos(ncm_padrao or "")
+    ncm_padrao = ncm_padrao if len(ncm_padrao) == 8 else ""
+    if ncm_padrao:
+        catalogo.gravar_ajuste(db, "ncm_padrao", ncm_padrao)    # lembra para a próxima importação
+    cat = catalogo.Catalogo(db, catalogo.reconhecer_por_descricao(db))
     mod = PLATAFORMAS[plataforma]
     cfg = carregar_config(db, plataforma)
     if not cfg:
@@ -159,7 +181,7 @@ def importar(db, plataforma, empresa, salvar_nota, dias=30, cep_fn=None):
             salvar_config(db, plataforma, cfg)
     res = {"novos": 0, "duplicados": 0, "ignorados": [], "avisos": []}
     for p in pedidos:
-        status, msg = importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn)
+        status, msg = importar_pedido(db, plataforma, p, empresa, salvar_nota, cep_fn, cat, ncm_padrao)
         if status == "ok":
             res["novos"] += 1
             if msg:

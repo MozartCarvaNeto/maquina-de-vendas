@@ -546,9 +546,52 @@ class TestAplicacaoWeb(unittest.TestCase):
         self.assertIn("NF-e cancelada", r.get_data(as_text=True))
 
         # exportação mensal
-        z = self.c.get("/notas/exportar?mes=2026-11&ambiente=2")
+        z = self.c.get("/notas/exportar?mes=" + __import__("datetime").datetime.now().strftime("%Y-%m") + "&ambiente=2")
         self.assertEqual(z.status_code, 200)
         self.assertTrue(z.data.startswith(b"PK"))
+
+    def test_correcao_na_nota_e_lote(self):
+        """Corrigir o NCM dentro da nota vale para o produto cadastrado; edição em lote preenche os que faltam."""
+        self.c = self.cliente(conta="conta-lote-9999")
+        self.post("/clientes/novo", {
+            "documento": "529.982.247-25", "nome": "Maria", "ind_ie_dest": "9", "cep": "01310100",
+            "logradouro": "Av. Brasil", "numero": "5", "bairro": "Jardim", "municipio": "Sao Paulo",
+            "cod_municipio": "3550308", "uf": "SP"})
+        csv = "codigo;descricao;preco\nP1;Prod P1;10\nP2;Prod P2;10\n".encode()
+        r = self.post("/produtos/importar", {"arquivo": (__import__("io").BytesIO(csv), "p.csv"),
+                                             "existentes": "atualizar"}, token_de="/produtos/importar",
+                      content_type="multipart/form-data")
+        self.assertIn("Importação concluída", r.get_data(as_text=True))
+        # reimportar com códigos diferentes e mesma descrição não duplica
+        csv2 = "codigo;descricao;preco\nZ9;Prod P1;10\n".encode()
+        r = self.post("/produtos/importar", {"arquivo": (__import__("io").BytesIO(csv2), "p.csv"),
+                                             "existentes": "atualizar"}, token_de="/produtos/importar",
+                      content_type="multipart/form-data")
+        self.assertIn("nada foi duplicado", r.get_data(as_text=True))
+        html = self.c.get("/produtos").get_data(as_text=True)
+        self.assertIn("Prod P1", html)
+        # lote: NCM em todos os sem NCM
+        r = self.post("/produtos/lote", {"ncm": "61091000", "escopo": "sem_ncm", "so_vazios": "1"}, token_de="/produtos")
+        self.assertIn("2 produto(s) atualizado(s) em lote", r.get_data(as_text=True))
+        # correção dentro da nota: troca o NCM do P1 e grava no cadastro
+        r = self.post("/notas/nova", {
+            "cliente_id": "1", "produto_id": ["1"], "quantidade": ["1"], "valor_unitario": ["10"],
+            "item_descricao": ["Prod P1"], "item_ncm": ["62034200"], "item_cest": [""], "item_ean": [""],
+            "item_cfop": [""], "item_unidade": [""], "item_origem": [""], "item_cst_icms": [""],
+            "item_aliq_icms": [""], "item_atualizar": ["1"], "forma_pagto": "17", "mod_frete": "9",
+            "valor_frete": "0", "valor_desconto": "0", "valor_outras": "0"}, token_de="/notas/nova")
+        html = r.get_data(as_text=True)
+        self.assertIn("Nota salva como rascunho", html)
+        self.assertIn("corrigido(s) também no cadastro", html)
+        self.assertIn("62034200", self.c.get("/produtos").get_data(as_text=True))
+        # NCM inválido na correção não grava nada
+        r = self.post("/notas/nova", {
+            "cliente_id": "1", "produto_id": ["2"], "quantidade": ["1"], "valor_unitario": ["10"],
+            "item_descricao": [""], "item_ncm": ["12"], "item_cest": [""], "item_ean": [""],
+            "item_cfop": [""], "item_unidade": [""], "item_origem": [""], "item_cst_icms": [""],
+            "item_aliq_icms": [""], "item_atualizar": ["1"], "forma_pagto": "17", "mod_frete": "9"},
+            token_de="/notas/nova")
+        self.assertIn("NCM deve ter 8", r.get_data(as_text=True))
 
     def test_cabecalhos_e_healthz(self):
         r = self.c.get("/")

@@ -9,6 +9,16 @@
     }
   });
 
+  // "Marcar todos": <input type="checkbox" data-marcar-todos="nome"> marca todos os checkboxes com esse name
+  document.addEventListener("change", function (ev) {
+    var mestre = ev.target.closest("[data-marcar-todos]");
+    if (!mestre) { return; }
+    var nome = mestre.getAttribute("data-marcar-todos");
+    document.querySelectorAll('input[type=checkbox][name="' + nome + '"]').forEach(function (c) {
+      c.checked = mestre.checked;
+    });
+  });
+
   // Evita envio duplo (emitir pode demorar até 1 minuto)
   document.addEventListener("submit", function (ev) {
     var botoes = ev.target.querySelectorAll("button[type=submit]");
@@ -314,6 +324,15 @@
     if (ev.target.name !== "produto_id") return;
     var vun = ev.target.closest("tr").querySelector(".vun");
     var preco = ev.detail && ev.detail.preco;
+    var fiscal = ev.detail && ev.detail.fiscal;
+    if (fiscal) {  // ao trocar o produto, os dados fiscais passam a ser os do cadastro dele
+      Object.keys(fiscal).forEach(function (c) {
+        var campo = ev.target.closest("tr").querySelector('[name="item_' + c + '"]');
+        if (campo) campo.value = fiscal[c] == null ? "" : fiscal[c];
+      });
+      var det = ev.target.closest("tr").querySelector("details.fiscal");
+      if (det) det.open = !fiscal.ncm;
+    }
     if (preco && !vun.value) vun.value = String(preco).replace(".", ",");
     recalcular();
   });

@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf with context %}
+{% block titulo %}Produtos repetidos - Emissor de NF-e{% endblock %}
+{% block conteudo %}
+<h1>Produtos repetidos</h1>
+<p><a href="{{ url_for('main.produtos') }}">&larr; Voltar para Produtos</a></p>
+<p><small>São produtos com a mesma descrição (ou o mesmo EAN), normalmente criados por importações antigas. Ao unificar, fica o cadastro mais completo
+(o primeiro de cada grupo), as notas já feitas passam a apontar para ele e os códigos dos demais viram apelidos: se a loja mandar um deles de novo, o produto é reconhecido.
+NCM/CEST/EAN que faltarem no que fica são copiados dos repetidos.</small></p>
+{% if grupos %}
+<form method="post">
+  {{ csrf() }}
+  <p><label><input type="checkbox" data-marcar-todos="grupo" checked> marcar todos os grupos</label></p>
+  {% for g in grupos[:300] %}
+  <section class="cartao">
+    <label><input type="checkbox" name="grupo" value="{{ g[0].id }}" checked> <strong>{{ g[0].descricao }}</strong> <small>({{ g|length }} cadastros)</small></label>
+    <div class="rolagem"><table>
+      <thead><tr><th></th><th>Código</th><th>NCM</th><th>EAN</th><th>Situação</th></tr></thead>
+      <tbody>
+      {% for p in g %}
+        <tr><td>{{ 'fica' if loop.first else 'sai' }}</td><td>{{ p.codigo }}</td><td>{{ p.ncm }}</td><td>{{ p.ean }}</td>
+            <td>{{ 'incompleto' if p.pendente else 'completo' }}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+  </section>
+  {% endfor %}
+  {% if grupos|length > 300 %}<p><small>Mostrando 300 de {{ grupos|length }} grupos; unifique estes e volte para ver os próximos.</small></p>{% endif %}
+  <button class="botao" type="submit" data-confirm="Unificar os grupos marcados? Não dá para desfazer.">Unificar marcados</button>
+</form>
+{% else %}
+<div class="alerta ok">Nenhum produto repetido encontrado.</div>
+{% endif %}
+{% endblock %}
