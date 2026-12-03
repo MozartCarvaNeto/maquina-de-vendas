@@ -920,7 +920,8 @@ def _ler_nota_form(db):
             "cst_pis": prod["cst_pis"], "aliq_pis": prod["aliq_pis"],
             "cst_cofins": prod["cst_cofins"], "aliq_cofins": prod["aliq_cofins"]}
         # correção feita na própria nota: vale para este item e (opcional) para o cadastro do produto
-        digitados = {c: cols[c][i].strip() for c in cols if cols[c][i].strip()}
+        digitados = {c: cols[c][i].strip() for c in cols
+                     if cols[c][i].strip() and cols[c][i].strip() != "None"}
         desc = limpar_texto(digitados.pop("descricao", ""), 120)
         ean = so_digitos(digitados.pop("ean", ""))
         limpos, e = catalogo.validar_lote(digitados, crt)

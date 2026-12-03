@@ -331,7 +331,7 @@
         if (campo) campo.value = fiscal[c] == null ? "" : fiscal[c];
       });
       var det = ev.target.closest("tr").querySelector("details.fiscal");
-      if (det) det.open = !fiscal.ncm;
+      if (det) { var falta = String(fiscal.ncm || "").length !== 8; det.hidden = !falta; det.open = falta; }
     }
     if (preco && !vun.value) vun.value = String(preco).replace(".", ",");
     recalcular();

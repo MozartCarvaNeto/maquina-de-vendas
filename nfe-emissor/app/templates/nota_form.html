@@ -14,20 +14,20 @@
 {% macro linha(it) -%}
 <tr class="item">
   <td>{{ busca('produto_id', url_for('main.api_busca_produtos'), it.rotulo if it else '', it.produto_id if it else '', 'Digite ou cole o nome/código do produto...') }}
-    <details class="fiscal" {{ 'open' if it and not it.ncm }}>
-      <summary>{% if it and not it.ncm %}<strong>sem NCM</strong> - corrigir dados fiscais{% else %}dados fiscais / corrigir produto{% endif %}</summary>
+    <details class="fiscal" {% if it and it.produto_id and (it.ncm or '')|string|length != 8 %}open{% else %}hidden{% endif %}>
+      <summary><strong>Falta o NCM deste produto</strong>: informe para poder emitir</summary>
       <div class="linha">
-        <label class="campo g"><span>Descrição</span><input name="item_descricao" maxlength="120" value="{{ it.descricao if it else '' }}"></label>
-        <label class="campo m"><span>NCM</span><input name="item_ncm" inputmode="numeric" maxlength="8" value="{{ it.ncm if it else '' }}"></label>
-        <label class="campo m"><span>CEST</span><input name="item_cest" inputmode="numeric" maxlength="7" value="{{ it.cest if it else '' }}"></label>
-        <label class="campo m"><span>EAN</span><input name="item_ean" inputmode="numeric" maxlength="14" value="{{ it.ean if it else '' }}"></label>
-        <label class="campo p"><span>CFOP</span><input name="item_cfop" inputmode="numeric" maxlength="4" value="{{ it.cfop if it else '' }}"></label>
-        <label class="campo p"><span>Unid.</span><input name="item_unidade" maxlength="6" value="{{ it.unidade if it else '' }}"></label>
-        <label class="campo p"><span>Origem</span><input name="item_origem" maxlength="1" value="{{ it.origem if it else '' }}"></label>
-        <label class="campo p"><span>CST/CSOSN</span><input name="item_cst_icms" maxlength="3" value="{{ it.cst_icms if it else '' }}"></label>
-        <label class="campo p"><span>Alíq. ICMS %</span><input name="item_aliq_icms" value="{{ it.aliq_icms if it else '' }}"></label>
+        <label class="campo g"><span>Descrição</span><input name="item_descricao" maxlength="120" value="{{ (it['descricao'] if it else '') or '' }}"></label>
+        <label class="campo m"><span>NCM</span><input name="item_ncm" inputmode="numeric" maxlength="8" value="{{ (it['ncm'] if it else '') or '' }}"></label>
+        <label class="campo m"><span>CEST</span><input name="item_cest" inputmode="numeric" maxlength="7" value="{{ (it['cest'] if it else '') or '' }}"></label>
+        <label class="campo m"><span>EAN</span><input name="item_ean" inputmode="numeric" maxlength="14" value="{{ (it['ean'] if it else '') or '' }}"></label>
+        <label class="campo p"><span>CFOP</span><input name="item_cfop" inputmode="numeric" maxlength="4" value="{{ (it['cfop'] if it else '') or '' }}"></label>
+        <label class="campo p"><span>Unid.</span><input name="item_unidade" maxlength="6" value="{{ (it['unidade'] if it else '') or '' }}"></label>
+        <label class="campo p"><span>Origem</span><input name="item_origem" maxlength="1" value="{{ (it['origem'] if it else '') or '' }}"></label>
+        <label class="campo p"><span>CST/CSOSN</span><input name="item_cst_icms" maxlength="3" value="{{ (it['cst_icms'] if it else '') or '' }}"></label>
+        <label class="campo p"><span>Alíq. ICMS %</span><input name="item_aliq_icms" value="{{ (it['aliq_icms'] if it else '') or '' }}"></label>
         <label class="campo m"><span>Salvar a correção</span>
-          <select name="item_atualizar"><option value="1" {{ 'selected' if not (it and it.ncm) }}>no produto (vale para as próximas notas)</option><option value="0" {{ 'selected' if it and it.ncm }}>só nesta nota (não muda o cadastro)</option></select></label>
+          <select name="item_atualizar"><option value="1" selected>no produto (vale para as próximas notas)</option><option value="0" >só nesta nota (não muda o cadastro)</option></select></label>
       </div>
     </details></td>
   <td><input name="quantidade" class="qtd" value="{{ it.quantidade if it else '1' }}" inputmode="decimal" required></td>

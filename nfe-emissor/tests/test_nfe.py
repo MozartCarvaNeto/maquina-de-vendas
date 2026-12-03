@@ -583,6 +583,11 @@ class TestAplicacaoWeb(unittest.TestCase):
         html = r.get_data(as_text=True)
         self.assertIn("Nota salva como rascunho", html)
         self.assertIn("corrigido(s) também no cadastro", html)
+
+        # item com NCM completo: painel de correção fica escondido; CEST vazio/None nunca dá erro
+        ed = self.c.get("/notas/1/editar").get_data(as_text=True)
+        self.assertIn("hidden>", ed.replace('class="fiscal" ', ""))
+        self.assertNotIn('value="None"', ed)
         self.assertIn("62034200", self.c.get("/produtos").get_data(as_text=True))
         # NCM inválido na correção não grava nada
         r = self.post("/notas/nova", {
