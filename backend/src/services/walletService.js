@@ -91,13 +91,15 @@ async function refund(userId, amount, description, refId) {
 
 /** Quanto tempo de ligação o saldo aguenta. maxSeconds = null → sem limite. */
 async function voiceAllowance(userId) {
+  // minutos comprados em pacotes (loja) somam ao que o plano e o saldo permitem
+  const packSec = await require('./telecomStoreService').bundleSeconds(userId, 'saida').catch(() => 0);
   // limite de minutos do plano (por mês)
-  const planLeft = await require('./telecomLimitService').voiceSecondsLeft(userId).catch(() => null);
+  let planLeft = await require('./telecomLimitService').voiceSecondsLeft(userId).catch(() => null);
+  if (planLeft !== null) planLeft += packSec;
   if (planLeft !== null && planLeft < 6) return { allowed: false, maxSeconds: 0, planLimit: true };
   const w = await isActive(userId);
   if (!w || !(w.voiceOutPerMinBrl > 0)) return { allowed: true, maxSeconds: planLeft };
-  if (w.balanceBrl <= 0) return { allowed: false, maxSeconds: 0 };
-  let maxSeconds = Math.floor((w.balanceBrl / w.voiceOutPerMinBrl) * 60);
+  let maxSeconds = w.balanceBrl > 0 ? Math.floor((w.balanceBrl / w.voiceOutPerMinBrl) * 60) + packSec : packSec;
   if (planLeft !== null) maxSeconds = Math.min(maxSeconds, planLeft);
   return { allowed: maxSeconds >= 6, maxSeconds };
 }
@@ -110,10 +112,23 @@ function voiceCost(ratePerMin, seconds, incrementSec = 60) {
 
 /** Cobra uma ligação encerrada (uma vez só: quem chama confere se já cobrou). Devolve o valor cobrado. */
 async function chargeCall(userId, { direction, seconds, refId, description }) {
-  await require('./telecomLimitService').recordVoice(userId, seconds);
+  // 1) minutos de pacote cobrem primeiro o que passa do limite do plano (ou tudo, se o plano não tem limite)
+  const planLeft = await require('./telecomLimitService').voiceSecondsLeft(userId).catch(() => null);
+  const eligible = planLeft === null ? seconds : Math.max(0, seconds - planLeft);
+  const fromPack = await require('./telecomStoreService').consumeMinutes(userId, direction === 'entrada' ? 'entrada' : 'saida', eligible).catch(() => 0);
+  const billable = seconds - fromPack;
+  await require('./telecomLimitService').recordVoice(userId, billable);
   const w = await isActive(userId);
   if (!w) return 0;
   const rate = direction === 'entrada' ? w.voiceInPerMinBrl : w.voiceOutPerMinBrl;
+  if (fromPack > 0) {
+    // minutos de pacote não geram cobrança em reais, mas a operadora cobra a plataforma: registra o custo para o painel de lucro
+    const rules0 = await require('./platformBillingSettings').get().catch(() => null);
+    const cRate = rules0 ? (direction === 'entrada' ? rules0.voiceCostInPerMinBrl : rules0.voiceCostOutPerMinBrl) : 0;
+    const cBrl = rules0 ? voiceCost(cRate, fromPack, rules0.voiceCostIncrementSec) : 0;
+    await record(userId, 'voz', 0, `${description || 'Ligação'} (pacote de minutos)`, refId, { costBrl: cBrl, quantity: fromPack }).catch(() => null);
+  }
+  seconds = billable;
   const cost = voiceCost(rate, seconds, w.voiceIncrementSec);
   if (cost > 0) {
     // o que a plataforma paga ao fornecedor por essa ligação (regras do administrador) — alimenta o painel de lucro

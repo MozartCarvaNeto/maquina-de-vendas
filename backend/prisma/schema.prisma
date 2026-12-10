@@ -1281,11 +1281,60 @@ model PbxDid {
   lastBilledAt  DateTime?
   overdueSince  DateTime?
   suspendedAt   DateTime?
+  // reserva enquanto o cliente paga a compra pelo aplicativo (some sozinha ao vencer)
+  reservedAccountId String?
+  reservedUntil     DateTime?
 
   @@index([accountId])
   @@map("pbx_dids")
 }
 
+
+// Catálogo de pacotes vendidos pelo aplicativo (só o administrador edita).
+//   kind 'minutes' -> minutes = minutos de ligação; valem validDays dias; direction = saida | entrada | ambos
+//   kind 'did'     -> o cliente escolhe um número do estoque; priceCents = ativação + 1º mês; monthlyCents = mensalidade seguinte
+model TelecomPack {
+  id           String   @id @default(uuid())
+  kind         String   // minutes | did
+  name         String
+  description  String?
+  minutes      Int?
+  direction    String   @default("saida")
+  validDays    Int      @default(30)
+  priceCents   Int
+  monthlyCents Int      @default(0)
+  didPrefix    String?  // só dígitos, ex.: 5511 (só números de São Paulo); vazio = qualquer número do estoque
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@map("telecom_packs")
+}
+
+// Compra de um pacote. Minutos pagos viram "saldo de minutos" (remainingSeconds) até expiresAt.
+model TelecomPurchase {
+  id               String    @id @default(uuid())
+  accountId        String
+  packId           String?
+  kind             String
+  name             String
+  quantity         Int       @default(0) // minutos ou nº de números
+  direction        String    @default("saida")
+  priceCents       Int
+  monthlyCents     Int       @default(0)
+  status           String    @default("pending") // pending | paid | cancelled | refunded
+  method           String    @default("asaas")   // wallet | asaas
+  asaasPaymentId   String?   @unique
+  invoiceUrl       String?
+  didNumber        String?
+  remainingSeconds Int       @default(0)
+  expiresAt        DateTime?
+  createdAt        DateTime  @default(now())
+  paidAt           DateTime?
+
+  @@index([accountId, status, expiresAt])
+  @@map("telecom_purchases")
+}
 
 // Números que NÃO devem receber SMS, ligações ou disparos (pedido do titular, LGPD).
 model OptOut {

@@ -514,3 +514,40 @@ exports.walletRates = async (req, res, next) => {
     next(error);
   }
 };
+
+// ---------------------------------------------------------------- loja: pacotes de minutos e números
+const storeSvc = () => require('../services/telecomStoreService');
+const storeErr = (res, next, e) => (e.status ? res.status(e.status).json({ error: e.message }) : next(e));
+
+exports.storeOverview = async (req, res, next) => {
+  try {
+    const svc = storeSvc();
+    const asaas = require('../services/billing/asaasClient');
+    const [packs, mine, w] = await Promise.all([svc.listPublic(), svc.listMine(req.userId), wallet.getWallet(req.userId)]);
+    res.json({ packs, ...mine, wallet: { enabled: Boolean(w?.enabled), balanceBrl: w?.balanceBrl || 0 }, asaas: asaas.isEnabled() });
+  } catch (e) { storeErr(res, next, e); }
+};
+
+exports.storeNumbers = async (req, res, next) => {
+  try { res.json({ numbers: await storeSvc().availableNumbers(String(req.query.packId || ''), req.userId) }); } catch (e) { storeErr(res, next, e); }
+};
+
+exports.storePurchase = async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.status(201).json(await storeSvc().purchase({ accountId: req.userId, packId: String(b.packId || ''), method: b.method, cpfCnpj: b.cpfCnpj, didNumber: b.didNumber }));
+  } catch (e) { storeErr(res, next, e); }
+};
+
+exports.adminPacks = async (req, res, next) => {
+  try { res.json({ packs: await storeSvc().listAdmin(), purchases: await storeSvc().listAllPurchases(100) }); } catch (e) { storeErr(res, next, e); }
+};
+exports.adminPackCreate = async (req, res, next) => {
+  try { res.status(201).json(await storeSvc().createPack(req.body || {})); } catch (e) { storeErr(res, next, e); }
+};
+exports.adminPackUpdate = async (req, res, next) => {
+  try { res.json(await storeSvc().updatePack(req.params.id, req.body || {})); } catch (e) { storeErr(res, next, e); }
+};
+exports.adminPackDelete = async (req, res, next) => {
+  try { res.json(await storeSvc().deletePack(req.params.id)); } catch (e) { storeErr(res, next, e); }
+};

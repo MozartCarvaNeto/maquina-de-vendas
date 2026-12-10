@@ -5,7 +5,7 @@ import api from '../../services/api';
 
 const brl = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const errText = (e) => e.response?.data?.error || e.message || 'Erro';
-const CAT = { recarga: 'Recarga', whatsapp: 'WhatsApp oficial', atacado: 'Atacado (clientes)', voz: 'Ligação', sms: 'SMS', numero: 'Mensalidade de número', outros: 'Outros' };
+const CAT = { recarga: 'Recarga', whatsapp: 'WhatsApp oficial', atacado: 'Atacado (clientes)', voz: 'Ligação', sms: 'SMS', numero: 'Mensalidade de número', pacote: 'Pacotes', outros: 'Outros' };
 const ymd = (d) => new Date(d.getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10);
 
 function AutoRecharge({ flash }) {

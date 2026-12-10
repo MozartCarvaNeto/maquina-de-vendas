@@ -280,6 +280,13 @@ async function handleWebhook(headers, body) {
     return { http: 200, body: { handled: event, topup: true } };
   }
 
+  // pacote de minutos / número comprado na loja de telefonia: NUNCA pode renovar o plano
+  const packSvc = require('../telecomStoreService');
+  if (packSvc.isPackPayment(payment)) {
+    if (event === 'PAYMENT_CONFIRMED' || event === 'PAYMENT_RECEIVED') return { http: 200, body: await packSvc.applyPaid(payment) };
+    return { http: 200, body: { handled: event, pack: true } };
+  }
+
   // assinatura do emissor de NF-e (plano exclusivo): NUNCA pode renovar o plano do Turbo Prospect
   const nfeSvc = require('../nfe/nfeService');
   if (await nfeSvc.ownsPayment(payment)) {

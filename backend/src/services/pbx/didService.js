@@ -41,12 +41,12 @@ async function syncCallerNumber(accountId, number, on) {
   if (!on && found) await prisma.callerNumber.delete({ where: { id: found.id } }).catch(() => null);
 }
 
-async function assign(didId, accountId) {
+async function assign(didId, accountId, opts = {}) {
   const did = await prisma.pbxDid.findUnique({ where: { id: didId } });
   if (!did) throw Object.assign(new Error('Número não encontrado.'), { status: 404 });
   const acc = await prisma.account.findUnique({ where: { id: accountId }, select: { id: true } });
   if (!acc) throw Object.assign(new Error('Cliente não encontrado.'), { status: 404 });
-  if (did.accountId !== accountId) {
+  if (did.accountId !== accountId && !opts.skipLimit) {
     const lim = await require('../telecomLimitService').checkDids(accountId, 1);
     if (!lim.ok) throw Object.assign(new Error(lim.message), { status: 409 });
   }
@@ -256,7 +256,7 @@ async function autoAssign(accountId) {
   const room = await require('../telecomLimitService').checkDids(accountId, 0);
   const cap = room.limit == null ? s.count : Math.max(0, Math.min(s.count, room.limit - room.used));
   if (cap <= 0) return [];
-  const free = await prisma.pbxDid.findMany({ where: { accountId: null }, orderBy: { createdAt: 'asc' }, take: cap });
+  const free = await prisma.pbxDid.findMany({ where: { accountId: null, OR: [{ reservedUntil: null }, { reservedUntil: { lt: new Date() } }] }, orderBy: { createdAt: 'asc' }, take: cap });
   const got = [];
   for (const f of free) {
     // "reserva" atômica: só quem conseguir trocar null -> conta fica com o número

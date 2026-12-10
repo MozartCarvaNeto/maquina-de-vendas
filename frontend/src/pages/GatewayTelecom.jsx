@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
 import { ConversasTab, SaldoTab } from '../components/gateway/GatewayExtras';
+import LojaTab from '../components/gateway/LojaTelecom';
 import './GatewayTelecom.css';
 
 const TABS = [
@@ -9,6 +10,7 @@ const TABS = [
   ['mensagens', '✉️ Enviar e acompanhar'],
   ['conversas', '💬 Conversas'],
   ['saldo', '💳 Saldo'],
+  ['loja', '🛒 Pacotes e números'],
   ['consumo', '💰 Consumo'],
   ['api', '🔑 API'],
   ['voz', '☎️ Voz (SIP)']
@@ -275,6 +277,7 @@ export default function GatewayTelecom() {
 
       {tab === 'conversas' && <ConversasTab flash={flash} />}
       {tab === 'saldo' && <SaldoTab flash={flash} />}
+      {tab === 'loja' && <LojaTab flash={flash} isPlatform={isPlatform} />}
 
       {tab === 'consumo' && (
         <div className="card">
