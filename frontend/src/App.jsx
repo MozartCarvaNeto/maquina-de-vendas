@@ -1,6 +1,7 @@
 // frontend/src/App.jsx
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
+import NuvemshopVincular from './pages/NuvemshopVincular';
 import Register from './pages/Register';
 import Legal from './pages/Legal';
 import Bloqueios from './pages/Bloqueios';
@@ -45,6 +46,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/registrar" element={<Register />} />
+        <Route path="/nuvemshop/vincular" element={<NuvemshopVincular />} />
         <Route path="/termos" element={<Legal kind="terms" />} />
         <Route path="/privacidade" element={<Legal kind="privacy" />} />
         <Route path="/esqueci-senha" element={<ForgotPassword />} />

@@ -1462,3 +1462,37 @@ model TutorialVideo {
 
   @@map("tutorial_videos")
 }
+
+// ---------------------------------------------------------------------------------------------
+// App TurboNotas na loja de aplicativos da Nuvemshop (loja instalada -> conta do Turbo Prospect)
+// ---------------------------------------------------------------------------------------------
+model NuvemshopStore {
+  id            String    @id @default(uuid())
+  storeId       String    @unique // "user_id" devolvido pela Nuvemshop no OAuth
+  accountId     String?   @unique // conta do Turbo Prospect dona da loja (uma loja por conta)
+  tokenEnc      String?   @db.Text // access_token criptografado (AES-256-GCM)
+  scope         String?
+  storeName     String?
+  storeEmail    String?
+  storeUrl      String?
+  status        String    @default("pending") // pending | linked | uninstalled
+  installedAt   DateTime  @default(now())
+  linkedAt      DateTime?
+  uninstalledAt DateTime?
+  lastOrderAt   DateTime?
+
+  @@map("nuvemshop_stores")
+}
+
+// Pedidos de privacidade (LGPD) enviados pela Nuvemshop: o administrador atende e marca como resolvido.
+model NuvemshopLgpdRequest {
+  id         String    @id @default(uuid())
+  storeId    String
+  kind       String    // store/redact | customers/redact | customers/data_request
+  payload    String    @db.Text
+  receivedAt DateTime  @default(now())
+  handledAt  DateTime?
+
+  @@index([storeId])
+  @@map("nuvemshop_lgpd_requests")
+}

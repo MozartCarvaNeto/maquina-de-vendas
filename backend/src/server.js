@@ -105,6 +105,7 @@ app.use('/api/legal', require('./routes/legal.routes'));
 app.use('/api/tutorials', require('./routes/tutorial.routes'));
 app.use('/api/billing', billingRoutes);
 app.use('/api/nfe', require('./routes/nfe.routes'));
+app.use('/api/nuvemshop', require('./routes/nuvemshop.routes'));
 // Públicas (sem login): configurações da tela de entrada e aviso de pagamento do Asaas.
 app.get('/api/public/config', billingController.publicConfig);
 app.post('/api/webhooks/asaas', billingController.asaasWebhook);

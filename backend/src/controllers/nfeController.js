@@ -97,6 +97,7 @@ exports.session = async (req, res, next) => {
     if (!isManager(req)) return res.status(403).json({ error: 'Só o proprietário ou administradores da conta acessam as Notas Fiscais.' });
     const state = await nfe.getState(req.userId, { isPlatformAdmin: req.isPlatformAdmin });
     if (state.status === 'sem_plano') return res.status(403).json({ error: 'Contrate um plano de NF-e para usar o emissor.', code: 'NFE_NO_PLAN' });
+    require('../services/nuvemshopService').syncCredentials(req.userId).catch(() => null); // loja Nuvemshop vinculada: mantém o token do emissor em dia
     const t = bridge.signToken('t', { a: req.userId, m: req.memberId }, 120);
     res.json({ url: `${env.nfe.prefix}/entrar?t=${encodeURIComponent(t)}`, readOnly: state.status === 'vencida' });
   } catch (error) {

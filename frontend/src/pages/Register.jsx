@@ -1,6 +1,7 @@
 // frontend/src/pages/Register.jsx
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { safeNext } from '../utils/safeNext';
 import api from '../services/api';
 import PasswordInput from '../components/auth/PasswordInput';
 import usePublicConfig from '../hooks/usePublicConfig';
@@ -17,6 +18,8 @@ export default function Register() {
   const [pendingMessage, setPendingMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
   const config = usePublicConfig();
 
   async function handleSubmit(e) {
@@ -32,7 +35,7 @@ export default function Register() {
       }
       localStorage.setItem('mdv_token', data.token);
       localStorage.setItem('mdv_user', JSON.stringify(data.user));
-      navigate('/');
+      navigate(next || '/');
     } catch (err) {
       setError(err.response?.data?.error || 'Erro ao criar conta');
     } finally {
@@ -108,7 +111,7 @@ export default function Register() {
           Você será cadastrado como <strong>owner</strong> (administrador principal) e depois pode convidar sua equipe pela tela Equipe.
         </p>
         <p className="auth-footer">
-          Já tem conta? <Link to="/login">Entrar</Link>
+          Já tem conta? <Link to={next ? `/login?next=${encodeURIComponent(next)}` : '/login'}>Entrar</Link>
         </p>
       </div>
     </div>

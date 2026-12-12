@@ -39,6 +39,8 @@ def csrf_token() -> str:
 
 
 def verificar_csrf():
+    if request.blueprint == "interno":      # só o servidor do Turbo Prospect chama (assinado), não é formulário
+        return
     if request.method == "POST":
         enviado = request.form.get("csrf_token", "")
         esperado = session.get("csrf", "")

@@ -14,7 +14,7 @@ h3 { font-size: .95rem; margin: 1rem 0 .4rem; }
 .campo span em { color: var(--amarelo); font-style: normal; }
 
 .topo { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: #14202e; color: #fff; flex-wrap: wrap; }
-.topo .marca { font-weight: 700; font-size: 1.15rem; color: #fff; text-decoration: none; letter-spacing: .5px; }
+.topo .marca { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.15rem; color: #fff; text-decoration: none; letter-spacing: .5px; }
 .topo nav { display: flex; gap: 14px; flex: 1; flex-wrap: wrap; }
 .topo nav a { color: #cfd8e3; text-decoration: none; padding: 4px 2px; }
 .topo nav a:hover { color: #fff; }
@@ -115,3 +115,5 @@ td.vazio, p.vazio { color: var(--suave); text-align: center; padding: 18px; }
 .cb-lista li.ativo { background: #eaf1fc; }
 .cb-lista li.atual { font-weight: 600; }
 .cb-lista li.cb-aviso { color: var(--suave); cursor: default; font-size: .8rem; }
+
+.topo .marca img { border-radius: 6px; display: block; }

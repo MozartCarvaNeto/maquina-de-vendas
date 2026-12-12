@@ -21,6 +21,8 @@ def create_app() -> Flask:
 
     from .views import bp
     app.register_blueprint(bp)
+    from .interno import bp as bp_interno
+    app.register_blueprint(bp_interno)
     app.before_request(tenant.autenticar)
     app.before_request(security.verificar_csrf)
     app.jinja_env.globals["csrf_token"] = security.csrf_token

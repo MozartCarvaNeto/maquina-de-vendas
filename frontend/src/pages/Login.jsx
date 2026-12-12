@@ -1,6 +1,7 @@
 // frontend/src/pages/Login.jsx
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { safeNext } from '../utils/safeNext';
 import api from '../services/api';
 import PasswordInput from '../components/auth/PasswordInput';
 import usePublicConfig from '../hooks/usePublicConfig';
@@ -18,6 +19,8 @@ export default function Login() {
   });
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
   const config = usePublicConfig();
 
   async function handleSubmit(e) {
@@ -34,7 +37,7 @@ export default function Login() {
         navigate('/assinatura');
       } else {
         localStorage.removeItem('mdv_restricted');
-        navigate('/');
+        navigate(next || '/');
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Erro ao entrar');

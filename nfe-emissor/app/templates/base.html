@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>{% block titulo %}Emissor de NF-e{% endblock %}</title>
+  <title>{% block titulo %}TurboNotas{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_v }}">
 </head>
 <body data-base="{{ request.script_root }}">
 {% from '_macros.html' import csrf with context %}
 {% if g.conta %}
 <header class="topo">
-  <a class="marca" href="{{ url_for('main.index') }}">NF-e</a>
+  <a class="marca" href="{{ url_for('main.index') }}"><img src="{{ url_for('static', filename='brand-symbol.png') }}" alt="" width="28" height="28"><span>TurboNotas</span></a>
   <nav>
     <a href="{{ url_for('main.index') }}">Painel</a>
     <a href="{{ url_for('main.notas') }}">Notas</a>

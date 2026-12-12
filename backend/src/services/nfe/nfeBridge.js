@@ -73,4 +73,30 @@ function pyGetJson(path, ctx, timeoutMs = 5000) {
   });
 }
 
-module.exports = { signHeaders, signToken, verifyToken, pyGetJson };
+/** Chamada JSON assinada ao emissor (POST/DELETE...). Devolve { status, json } ou null se o emissor estiver fora do ar. */
+function pyJson(method, path, ctx, body = null, timeoutMs = 60000) {
+  return new Promise((resolve) => {
+    const u = new URL(env.nfe.url + path);
+    const payload = body === null ? null : Buffer.from(JSON.stringify(body));
+    const headers = { ...signHeaders(ctx) };
+    if (payload) { headers['content-type'] = 'application/json'; headers['content-length'] = String(payload.length); }
+    const req = http.request(
+      { hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers, timeout: timeoutMs },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => { raw += c; });
+        res.on('end', () => {
+          let json = null;
+          try { json = JSON.parse(raw); } catch { /* resposta não era JSON */ }
+          resolve({ status: res.statusCode, json });
+        });
+      }
+    );
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+module.exports = { signHeaders, signToken, verifyToken, pyGetJson, pyJson };

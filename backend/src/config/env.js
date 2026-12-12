@@ -64,6 +64,14 @@ module.exports = {
     storageBaseMb: Math.max(50, parseInt(process.env.NFE_STORAGE_BASE_MB, 10) || 1000)
   },
 
+  // ---- App TurboNotas na Nuvemshop (portal de parceiros: App ID e Client Secret) ----
+  nuvemshop: {
+    appId: process.env.NUVEMSHOP_APP_ID || '',
+    clientSecret: process.env.NUVEMSHOP_CLIENT_SECRET || '',
+    // A Nuvemshop exige nome do app + e-mail de contato no User-Agent das chamadas à API.
+    userAgent: process.env.NUVEMSHOP_USER_AGENT || 'TurboNotas (suporte@turboprospect.com.br)'
+  },
+
   // ---- Cobrança automática (Asaas) ----
   asaas: {
     apiKey: process.env.ASAAS_API_KEY || '',
