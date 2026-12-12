@@ -285,7 +285,9 @@ async function runAgentTurn({ agent, leadName, inbound = false, transcript, user
   }
 
   const lastAgentText = [...asList(transcript)].reverse().find((t) => t.role === 'agent')?.text || '';
-  const catalogContext = buildCatalogContext(agent, `${userText} ${lastAgentText}`);
+  let catalogContext = buildCatalogContext(agent, `${userText} ${lastAgentText}`);
+  const storeContext = await require('../../storeCatalog/storeCatalogService').aiContext(agent.userId, `${userText} ${lastAgentText}`);
+  if (storeContext) catalogContext += `\n\nProdutos da loja online (preços, promoções e estoque ATUAIS; valem mais que o texto acima):\n${storeContext}`;
   const systemPrompt = buildSystemPrompt({ agent, leadName, catalogContext, collected, turnCount, now, inbound });
   const history = buildHistory(transcript);
 

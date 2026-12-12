@@ -27,15 +27,20 @@ def nuvemshop_salvar():
     if not store_id.isdigit() or not token:
         return jsonify(erro="store_id e access_token são obrigatórios"), 400
     db = get_db()
-    importador.salvar_config(db, "nuvemshop", {"store_id": store_id, "access_token": token})
+    atual = importador.carregar_config(db, "nuvemshop")
+    if atual and not atual.get("via_app"):
+        # O cliente já configurou a Nuvemshop manualmente em Integrações: não troca as credenciais dele.
+        return jsonify(ok=True, ignorado="configuracao_manual")
+    importador.salvar_config(db, "nuvemshop", {"store_id": store_id, "access_token": token, "via_app": True})
     return jsonify(ok=True)
 
 
 @bp.delete("/nuvemshop")
 def nuvemshop_remover():
     db = get_db()
-    db.execute("DELETE FROM integracoes WHERE plataforma = 'nuvemshop'")
-    db.commit()
+    if importador.carregar_config(db, "nuvemshop").get("via_app"):     # nunca apaga a configuração manual do cliente
+        db.execute("DELETE FROM integracoes WHERE plataforma = 'nuvemshop'")
+        db.commit()
     return jsonify(ok=True)
 
 

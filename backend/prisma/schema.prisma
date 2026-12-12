@@ -17,6 +17,7 @@ model Account {
   id        String   @id @default(uuid())
   name      String
   createdAt DateTime @default(now())
+  storeConnections StoreConnection[]
 
   // ---- Controle de acesso / assinatura (painel Administração) ----
   // accessStatus: "pendente" (aguardando aprovação) | "ativa" | "bloqueada".
@@ -1495,4 +1496,71 @@ model NuvemshopLgpdRequest {
 
   @@index([storeId])
   @@map("nuvemshop_lgpd_requests")
+}
+
+// ---- Catálogo de lojas externas (Nuvemshop, Shopify, WooCommerce): a IA responde com ele e o app cria promoções ----
+model StoreConnection {
+  id               String   @id @default(uuid())
+  accountId        String
+  account          Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform         String // nuvemshop | shopify | woocommerce
+  label            String?
+  source           String   @default("manual") // manual | app (token do app TurboNotas na Nuvemshop)
+  credsEnc         String?  @db.Text
+  status           String   @default("active") // active | error
+  useForAi         Boolean  @default(true)
+  lastSyncAt       DateTime?
+  lastProductCount Int      @default(0)
+  lastError        String?
+  createdAt        DateTime @default(now())
+
+  products StoreProduct[]
+  changes  StoreChange[]
+
+  @@unique([accountId, platform])
+  @@map("store_connections")
+}
+
+model StoreProduct {
+  id           String          @id @default(uuid())
+  accountId    String
+  connectionId String
+  connection   StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId   String
+  variantId    String?
+  name         String
+  description  String?         @db.Text
+  sku          String?
+  priceCents   Int             @default(0)
+  promoCents   Int?
+  stock        Int?
+  url          String?
+  imageUrl     String?
+  active       Boolean         @default(true)
+  syncedAt     DateTime        @default(now())
+
+  @@unique([connectionId, externalId])
+  @@index([accountId])
+  @@map("store_products")
+}
+
+// Alterações propostas na loja. Nada vai para a loja sem o clique de confirmação (status pending -> applied).
+model StoreChange {
+  id           String          @id @default(uuid())
+  accountId    String
+  connectionId String
+  connection   StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kind         String // price | create
+  productId    String? // StoreProduct.id (kind=price)
+  productName  String
+  before       String?         @db.Text // JSON { priceCents, promoCents }
+  after        String          @db.Text // JSON { priceCents, promoCents } ou { name, description, priceCents }
+  status       String          @default("pending") // pending | applied | failed | rejected | reverted
+  error        String?
+  createdBy    String?
+  createdAt    DateTime        @default(now())
+  appliedAt    DateTime?
+
+  @@index([accountId, status])
+  @@map("store_changes")
 }

@@ -160,7 +160,7 @@ function describeStep(step) {
  * Monta o prompt do sistema. `cfg` = campaign.botConfig (campos guiados);
  * campaign.botPrompt (texto livre) continua valendo como instruções extras.
  */
-function buildSystemPrompt({ campaign, lead, query }) {
+function buildSystemPrompt({ campaign, lead, query, storeContext = '' }) {
   const cfg = campaign.botConfig || {};
   const company = campaign.enterpriseName || cfg.company || 'a empresa';
   const steps = (campaign.qualificationRules?.steps || []).filter((s) => s.id && s.question);
@@ -192,6 +192,12 @@ function buildSystemPrompt({ campaign, lead, query }) {
   parts.push(
     `## Catálogo / base de conhecimento\nResponda sobre produtos, preços e prazos SOMENTE com base nos trechos abaixo. Se a informação não estiver aqui, diga que vai confirmar com a equipe — não invente.\n${catalog}`
   );
+
+  if (storeContext) {
+    parts.push(
+      `## Produtos da loja online (dados ao vivo)\nPreços, promoções e estoque desta seção são os ATUAIS da loja e valem mais que qualquer outro texto. Só ofereça o que tem estoque; passe o link quando o contato quiser comprar.\n${storeContext}`
+    );
+  }
 
   parts.push(
     `## Passar para uma pessoa\n${clip(cfg.handoff) || 'Passe para um atendente humano quando o contato pedir, estiver irritado, ou quando o assunto fugir do que você sabe.'}\nAo passar, avise com gentileza que um atendente continuará a conversa.`
@@ -325,7 +331,8 @@ async function handleIncoming({ userId, connectionId, lead, text, referral, send
 
     const history = await recentHistory(lead.id, text);
     const recentUser = history.filter((h) => h.role === 'user').slice(-2).map((h) => h.text).join(' ');
-    const system = buildSystemPrompt({ campaign, lead, query: `${recentUser} ${text}` });
+    const storeContext = await require('./storeCatalog/storeCatalogService').aiContext(userId, `${recentUser} ${text}`);
+    const system = buildSystemPrompt({ campaign, lead, query: `${recentUser} ${text}`, storeContext });
 
     const raw = await provider.generateReply(system, history, text);
     const reply = parseBotReply(raw);

@@ -15,7 +15,7 @@ Observação honesta: dados da instalação/vínculo ficam no Postgres. As notas
 5. Cada pedido pago chega por webhook e vira **rascunho de nota** (aguarda ~20 s e importa em lote; sem duplicar). Você confere e emite.
 6. Desinstalar apaga o token e a configuração no emissor. Notas já emitidas permanecem (obrigação fiscal).
 
-Regras: 1 loja por conta; só proprietário/administrador vincula. Escopo pedido: somente `read_orders`.
+Regras: 1 loja por conta; só proprietário/administrador vincula. Se você já configurou a Nuvemshop manualmente em Integrações do emissor, o vínculo pelo app **não sobrescreve** as suas credenciais, e desvincular não as apaga.
 
 ## 3. Passo a passo no servidor
 1. Suba os arquivos do zip por cima do projeto (mantém as pastas).
@@ -32,7 +32,7 @@ BACKEND_PUBLIC_URL=https://app.turboprospect.com.br
 
 ## 4. Portal de parceiros (valores exatos)
 - **URL de redirecionamento (Redirect URL):** `https://app.turboprospect.com.br/api/nuvemshop/callback`
-- **Permissões:** Orders → *Read orders* (somente leitura).
+- **Permissões:** Orders → *Read orders*; Products → *Read products* e *Write products* (estas duas são para a Loja online: IA com catálogo e promoções). Lojas que já instalaram o app precisam autorizar de novo para liberar produtos.
 - **Webhooks LGPD** (obrigatórios para homologar):
   - store/redact → `https://app.turboprospect.com.br/api/nuvemshop/webhooks/store-redact`
   - customers/redact → `…/webhooks/customers-redact`
@@ -64,3 +64,39 @@ Só depois use **Solicitar Homologação**.
 - Pedidos `customers/redact` e `customers/data_request` ficam na tabela `nuvemshop_lgpd_requests` para você tratar manualmente (notas fiscais emitidas devem ser mantidas por lei).
 - Importa só pedidos pagos dos últimos 2 dias por webhook; importação manual de períodos maiores continua em Integrações.
 - Não pude testar contra a Nuvemshop real daqui: validei com testes simulados. Teste na loja demo.
+
+
+---
+
+# Parte 2 — Venda fora da Nuvemshop, convite e Loja online
+
+## 9. Duas portas de entrada, o mesmo sistema
+- **Fora da Nuvemshop:** nada mudou. Cadastro direto, planos de NF-e, pacotes e demais módulos (disparos, CRM, telefonia) continuam sendo comprados dentro do app, pelo Asaas. O emissor segue no mesmo endereço (`/nfe-app`).
+- **Pela loja de apps:** o cliente cria conta no Turbo Prospect no momento do vínculo e passa a ver todos os módulos e pacotes. No painel do TurboNotas aparece, só para quem veio pelo app, o cartão "Sua loja vende mais com o Turbo Prospect" (com botão para conhecer o sistema e opção de dispensar).
+- A marca "TurboNotas" (com o logotipo) aparece no emissor para todos os clientes, porque é o nome do produto nas suas páginas de venda.
+
+## 10. Loja online (menu 🛍️ Loja online, só dono/administrador)
+Conecta a loja do cliente e faz duas coisas:
+
+**IA com o catálogo real.** O app sincroniza produtos, preços, promoções, estoque e links (na conexão e a cada 3 horas, mais o botão "Sincronizar agora"). A IA do WhatsApp (campanhas) e a IA de voz passam a consultar esses dados em cada conversa: oferecem só o que tem estoque, citam a promoção vigente e mandam o link. O texto de catálogo da campanha continua valendo; os dados da loja têm prioridade em preço e estoque. Dá para desligar por loja ("IA usa este catálogo").
+
+**Promoções e produtos novos, sempre com confirmação.** Você escolhe produtos e define preço promocional ou % de desconto (em lote, até 200). Isso cria **propostas**; nada vai para a loja até clicar em **Aplicar na loja** (individual ou "Aplicar todas"). Dá para recusar, encerrar uma promoção e **reverter** para o preço anterior. Produto novo entra na loja como **rascunho** (você completa fotos/estoque e publica no painel da loja).
+
+### Como conectar cada plataforma
+- **Nuvemshop:** instalou o app TurboNotas e autorizou produtos → a loja aparece sozinha. Alternativa: ID da loja + token manual com permissões de produtos.
+- **Shopify:** Configurações → Apps → Desenvolver apps → criar app → permissões Admin API `read_products` e `write_products` → instalar → copiar o token (`shpat_...`). Informe `minhaloja.myshopify.com`. Usa a API GraphQL (versão 2026-07, igual ao emissor). Promoção na Shopify = preço de venda menor + "preço comparativo" com o valor original.
+- **WooCommerce:** WooCommerce → Configurações → Avançado → API REST → Adicionar chave com **Leitura/Gravação**. A loja precisa estar em **https**. Produtos *variáveis* são lidos pela IA, mas o preço deles deve ser alterado no painel do Woo.
+
+## 11. Limites e transparência
+- **Mercado Livre** não está nesta versão (exige outro tipo de autorização); a estrutura em `backend/src/services/storeCatalog/adapters/` permite acrescentar plataformas (Tray, VTEX, Mercado Livre) criando um arquivo.
+- Cada conta conecta 1 loja por plataforma. Preço/promoção usam a primeira variação do produto.
+- Até 4.000 produtos por loja (Nuvemshop) e 2.000 (Shopify) por sincronização.
+- Validei tudo com testes que simulam as respostas das plataformas (Nuvemshop, Shopify, Woo), não com lojas reais. **Antes de oferecer aos clientes, teste com uma loja demo de cada plataforma**: sincronize, crie uma promoção, aplique e reverta.
+- As chaves das lojas ficam criptografadas no banco (mesma chave das outras configurações).
+
+## 12. Atualização do servidor (resumo)
+1. Subir os arquivos (as pastas do zip entram por cima do projeto).
+2. Rodar `docs/atualizar_banco_nuvemshop.sql` no Supabase (SQL Editor) **ou** `bash deploy/atualizar-servidor.sh --banco`; depois `npx prisma generate` na pasta backend se usar o SQL.
+3. `.env`: `NUVEMSHOP_APP_ID`, `NUVEMSHOP_CLIENT_SECRET`, `NUVEMSHOP_USER_AGENT`.
+4. Reiniciar `pm2 restart maquina --update-env`, o emissor Python e refazer o build do frontend.
+5. Teste de segurança: abra o emissor, emita/importe uma nota de teste, depois conecte a Loja online de uma loja demo.

@@ -27,6 +27,7 @@ const ENV = {
 const origLoad = Module._load;
 Module._load = function (req, ...rest) {
   if (req === '../config/db') return prisma;
+  if (req === './storeCatalog/storeCatalogService') return { ensureAppConnection: async () => null, dropAppConnection: async () => null };
   if (req === '../config/env' || req === '../../config/env') return ENV;
   if (req === './nfe/nfeService') return { getState: async () => ({ status: 'ativa', limit: null, storageMb: null }) };
   if (req === './nfe/nfeBridge') {

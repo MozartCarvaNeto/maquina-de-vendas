@@ -117,3 +117,7 @@ td.vazio, p.vazio { color: var(--suave); text-align: center; padding: 18px; }
 .cb-lista li.cb-aviso { color: var(--suave); cursor: default; font-size: .8rem; }
 
 .topo .marca img { border-radius: 6px; display: block; }
+
+.convite { position: relative; border-left: 4px solid #0077b6; margin-bottom: 1rem; }
+.convite .fechar { position: absolute; top: .6rem; right: .8rem; margin: 0; }
+.convite .link { background: none; border: 0; color: #667; cursor: pointer; font-size: .85rem; text-decoration: underline; padding: 0; }

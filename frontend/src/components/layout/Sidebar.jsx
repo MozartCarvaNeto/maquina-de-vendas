@@ -28,6 +28,7 @@ const MENU_ITEMS = [
   { path: '/equipe', label: '🧑‍🤝‍🧑 Equipe', adminOnly: true },
   { path: '/contatos', label: '👥 Contatos', feature: ['contatos'], adminOnly: false },
   { path: '/notas-fiscais', label: '🧾 Notas Fiscais', adminOnly: true },
+  { path: '/loja-online', label: '🛍️ Loja online', adminOnly: true },
   { path: '/bloqueios', label: '🚫 Lista de bloqueio', adminOnly: false },
   { path: '/indicacoes', label: '🤝 Indique e ganhe', adminOnly: true, hideForPlatformAdmin: true },
   { path: '/revendedor', label: '🏪 Meus clientes (revenda)', adminOnly: true, resellerOnly: true },

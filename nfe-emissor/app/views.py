@@ -162,8 +162,20 @@ def index():
     ultimas = db.execute(
         "SELECT n.*, c.nome cliente_nome FROM notas n LEFT JOIN clientes c ON c.id = n.cliente_id "
         "ORDER BY n.id DESC LIMIT 8").fetchall()
+    # Convite aos clientes que chegaram pelo app da Nuvemshop: conhecer o restante do Turbo Prospect.
+    convite = (importador.carregar_config(db, "nuvemshop").get("via_app")
+               and catalogo.ler_ajuste(db, "convite_turbo_oculto") != "1")
     return render_template("index.html", empresa=empresa, avisos=avisos, contagem=contagem,
-                           ultimas=ultimas)
+                           ultimas=ultimas, convite=bool(convite), turbo_url=request.host_url)
+
+
+@bp.post("/convite/ocultar")
+@login_required
+def convite_ocultar():
+    db = get_db()
+    catalogo.gravar_ajuste(db, "convite_turbo_oculto", "1")
+    db.commit()
+    return redirect(url_for("main.index"))
 
 
 # ----------------------------------------------------------------------------------------
@@ -1255,6 +1267,8 @@ def integracao_salvar(plataforma):
         cfg[nome] = valor
     if plataforma == "shopify":
         cfg["versao"] = request.form.get("versao", "").strip()
+    if plataforma == "nuvemshop":
+        cfg.pop("via_app", None)           # credenciais digitadas pelo cliente passam a valer e o app não as sobrescreve
     importador.salvar_config(db, plataforma, cfg)
     flash(f"Credenciais da {mod.NOME} salvas.", "ok")
     return redirect(url_for("main.integracoes") + f"#{plataforma}")

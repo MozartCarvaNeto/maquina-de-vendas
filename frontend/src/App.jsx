@@ -9,6 +9,7 @@ import MarcaPropria from './pages/MarcaPropria';
 import Indicacoes from './pages/Indicacoes';
 import Revendedor from './pages/Revendedor';
 import NotasFiscais from './pages/NotasFiscais';
+import LojaOnline from './pages/LojaOnline';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Layout from './components/layout/Layout';
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="equipe" element={<Equipe />} />
           <Route path="bloqueios" element={<Bloqueios />} />
           <Route path="notas-fiscais" element={<NotasFiscais />} />
+          <Route path="loja-online" element={<LojaOnline />} />
           <Route path="marca" element={<MarcaPropria />} />
           <Route path="indicacoes" element={<Indicacoes />} />
           <Route path="revendedor" element={<Revendedor />} />

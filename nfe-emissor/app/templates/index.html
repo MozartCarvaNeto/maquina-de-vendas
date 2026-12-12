@@ -7,6 +7,18 @@
   <div class="alerta aviso">{{ texto }} <a href="{{ url_for(destino) }}">Resolver</a></div>
 {% endfor %}
 
+{% if convite %}
+<section class="cartao convite">
+  <form method="post" action="{{ url_for('main.convite_ocultar') }}" class="fechar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="link" aria-label="Dispensar convite">Dispensar</button>
+  </form>
+  <h2>Sua loja vende mais com o Turbo Prospect</h2>
+  <p>O TurboNotas faz parte do Turbo Prospect: WhatsApp com IA que responde com o catálogo da sua loja, disparos para sua base, CRM e telefonia — tudo na mesma conta e com os mesmos dados.</p>
+  <p><a class="botao" href="{{ turbo_url }}">Conhecer o Turbo Prospect</a></p>
+</section>
+{% endif %}
+
 <div class="grade">
   <div class="cartao numero"><strong>{{ contagem.get('autorizada', 0) }}</strong><span>Autorizadas</span></div>
   <div class="cartao numero"><strong>{{ contagem.get('rascunho', 0) }}</strong><span>Rascunhos</span></div>

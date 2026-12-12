@@ -14,6 +14,7 @@ const { encrypt, decrypt } = require('./crypto/settingsCrypto');
 const bridge = require('./nfe/nfeBridge');
 const nfe = require('./nfe/nfeService');
 const { isPlatformAdminEmail } = require('./accessService');
+const storeCatalog = () => require('./storeCatalog/storeCatalogService');
 
 const TOKEN_URL = 'https://www.tiendanube.com/apps/authorize/token';
 const API = 'https://api.nuvemshop.com.br/v1';
@@ -90,6 +91,7 @@ async function handleCallback(code) {
   ensureWebhooks(t.storeId, t.accessToken).catch(() => null);
 
   if (row.accountId) {
+    storeCatalog().ensureAppConnection(row.accountId).catch(() => null);
     const entry = await entryForAccount(row.accountId);
     if (entry.url) {
       await syncCredentials(row.accountId).catch((e) => console.warn('Nuvemshop: sincronizar credenciais:', e.message));
@@ -141,6 +143,7 @@ async function link(t, accountId) {
   const other = await prisma.nuvemshopStore.findFirst({ where: { accountId, NOT: { id: row.id } } });
   if (other) throw fail(409, `Sua conta já está vinculada à loja "${other.storeName || other.storeId}". Desvincule antes de ligar outra.`);
   await prisma.nuvemshopStore.update({ where: { id: row.id }, data: { accountId, status: 'linked', linkedAt: new Date() } });
+  storeCatalog().ensureAppConnection(accountId).catch(() => null);
   const entry = await entryForAccount(accountId);
   if (entry.url) await syncCredentials(accountId).catch((e) => console.warn('Nuvemshop: sincronizar credenciais:', e.message));
   return { linked: true, storeName: row.storeName, entryUrl: entry.url, needsPlan: entry.reason === 'sem_plano' };
@@ -151,6 +154,7 @@ async function unlink(accountId) {
   if (!row) return { ok: true };
   const ctx = await emissorContext(accountId);
   if (ctx) await bridge.pyJson('DELETE', '/interno/nuvemshop', ctx).catch(() => null);
+  await storeCatalog().dropAppConnection(accountId).catch(() => null);
   await prisma.nuvemshopStore.update({ where: { id: row.id }, data: { accountId: null, status: 'pending', linkedAt: null } });
   return { ok: true };
 }
@@ -203,6 +207,7 @@ async function wipeStore(storeId, { keepRow = true } = {}) {
     const ctx = await emissorContext(row.accountId).catch(() => null);
     if (ctx) await bridge.pyJson('DELETE', '/interno/nuvemshop', ctx).catch(() => null);
   }
+  if (row.accountId) await storeCatalog().dropAppConnection(row.accountId).catch(() => null);
   await prisma.nuvemshopStore.update({ where: { storeId }, data: { tokenEnc: null, status: 'uninstalled', uninstalledAt: new Date(), ...(keepRow ? {} : { storeName: null, storeEmail: null, storeUrl: null }) } });
 }
 

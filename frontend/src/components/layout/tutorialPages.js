@@ -18,6 +18,7 @@ export const TUTORIAL_PAGES = [
   { key: 'equipe', label: '🧑‍🤝‍🧑 Equipe' },
   { key: 'contatos', label: '👥 Contatos' },
   { key: 'notas-fiscais', label: '🧾 Notas Fiscais' },
+  { key: 'loja-online', label: '🛍️ Loja online' },
   { key: 'bloqueios', label: '🚫 Lista de bloqueio' },
   { key: 'indicacoes', label: '🤝 Indique e ganhe' },
   { key: 'revendedor', label: '🏪 Meus clientes (revenda)' },

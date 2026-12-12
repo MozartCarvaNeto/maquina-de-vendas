@@ -43,6 +43,7 @@ const { startDialerAutoJob } = require('./jobs/dialerAutoJob');
 
 const { startFollowUpNurtureJob } = require('./jobs/followUpNurtureJob');
 const { startBroadcastSchedulerJob } = require('./jobs/broadcastSchedulerJob');
+const { startStoreCatalogSyncJob } = require('./jobs/storeCatalogSyncJob');
 const nativeWhatsappService = require('./services/whatsapp/nativeWhatsappService');
 const adminRoutes = require('./routes/admin.routes');
 const billingRoutes = require('./routes/billing.routes');
@@ -106,6 +107,7 @@ app.use('/api/tutorials', require('./routes/tutorial.routes'));
 app.use('/api/billing', billingRoutes);
 app.use('/api/nfe', require('./routes/nfe.routes'));
 app.use('/api/nuvemshop', require('./routes/nuvemshop.routes'));
+app.use('/api/store-catalog', require('./routes/storeCatalog.routes'));
 // Públicas (sem login): configurações da tela de entrada e aviso de pagamento do Asaas.
 app.get('/api/public/config', billingController.publicConfig);
 app.post('/api/webhooks/asaas', billingController.asaasWebhook);
@@ -169,6 +171,7 @@ server.listen(env.port, async () => {
   console.log(`🔐 Cadastro público: modo "${env.registrationMode}"`);
   startFollowUpNurtureJob();
   startBroadcastSchedulerJob();
+  startStoreCatalogSyncJob();
   startRoboCallWatchdogJob();
   startAiCallWatchdogJob();
   startDialerAutoJob();
