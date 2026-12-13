@@ -35,6 +35,11 @@ exports.pending = async (req, res) => {
   try { res.json(await svc.pendingInfo(req.query.t)); } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro' }); }
 };
 
+exports.quickStart = async (req, res, next) => {
+  try { res.status(201).json(await svc.quickStart(req.body?.t, { acceptTerms: req.body?.acceptTerms, ip: req.ip })); }
+  catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); next(e); }
+};
+
 exports.link = async (req, res, next) => {
   try {
     if (!isManager(req)) return res.status(403).json({ error: 'Só o proprietário ou administrador da conta pode vincular a loja.' });

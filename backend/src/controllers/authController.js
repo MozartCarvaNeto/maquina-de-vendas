@@ -242,6 +242,23 @@ exports.login = async (req, res, next) => {
   }
 };
 
+/**
+ * Sessão pronta (mesmo formato do login) para um membro já autenticado por outro meio
+ * (ex.: instalação do app TurboNotas pela Nuvemshop). Devolve null (membro inativo) ou { blocked } quando a conta não pode entrar.
+ */
+exports.buildSession = async (memberId) => {
+  const member = await prisma.member.findUnique({ where: { id: memberId }, include: { account: { include: { subscriptionPlan: true } } } });
+  if (!member || member.status !== 'ativo') return null;
+  const access = checkMemberAccess(member, member.account);
+  let restricted = false;
+  if (!access.allowed) {
+    if (!isPaywallEligible(access)) return { blocked: true, code: access.code, message: access.message };
+    restricted = true;
+  }
+  await prisma.member.update({ where: { id: member.id }, data: { lastLoginAt: new Date() } });
+  return { token: signToken(member.id), restricted, user: serializeMember(member, member.account.name), access: serializeAccess(access) };
+};
+
 exports.me = async (req, res, next) => {
   try {
     const member = await prisma.member.findUnique({ where: { id: req.memberId }, include: { account: { include: { subscriptionPlan: true } } } });

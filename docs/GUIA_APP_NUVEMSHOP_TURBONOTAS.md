@@ -100,3 +100,37 @@ Conecta a loja do cliente e faz duas coisas:
 3. `.env`: `NUVEMSHOP_APP_ID`, `NUVEMSHOP_CLIENT_SECRET`, `NUVEMSHOP_USER_AGENT`.
 4. Reiniciar `pm2 restart maquina --update-env`, o emissor Python e refazer o build do frontend.
 5. Teste de segurança: abra o emissor, emita/importe uma nota de teste, depois conecte a Loja online de uma loja demo.
+
+---
+
+## Instalação com 1 clique (modelo B): conta criada com o e-mail da loja
+
+**Como funciona agora, quando o lojista instala o TurboNotas na Nuvemshop**
+
+1. Ele autoriza o app na Nuvemshop e cai na página `/nuvemshop/vincular`.
+2. Se o e-mail da loja ainda não tem conta no Turbo Prospect, a página mostra **"Continuar com este e-mail"** e uma caixa para aceitar os Termos de Uso e a Política de Privacidade.
+3. Ao clicar, a conta é criada, a loja é vinculada e ele já entra logado. Não precisa digitar senha.
+4. Um e-mail é enviado com o botão **"Criar minha senha"** (vale 24 horas). Depois disso ele também pode entrar normalmente em `/login`.
+5. Se o e-mail já tem conta, ou o cadastro está fechado, aparece o fluxo antigo: **Entrar** ou **Criar conta** e vincular.
+
+**Comportamento conforme `REGISTRATION_MODE` no `backend/.env`**
+
+- `approval` (padrão): a conta nasce pendente e o lojista cai em `/assinatura` para contratar, igual a um cadastro normal.
+- `open`: a conta nasce ativa, com o período de teste configurado.
+- `closed`: a instalação rápida é recusada e vale o fluxo antigo.
+
+**Segurança**
+
+- Se uma loja já vinculada for aberta de novo pela Nuvemshop, a pessoa entra **só no emissor**, não no restante da conta (CRM, WhatsApp, cobrança).
+- Se o e-mail da loja já tem conta, nunca damos acesso automático: a pessoa precisa entrar com a senha para provar que é dona da conta.
+- O e-mail para criar a senha depende do SMTP (`SYSTEM_SMTP_*`) estar configurado. Sem ele a conta é criada e o lojista entra, mas não recebe o e-mail.
+
+**Não há tabela nova**, então não precisa de SQL.
+
+**Como testar na loja de demonstração**
+
+1. Use uma loja demo da Nuvemshop cujo e-mail **não** exista no seu Turbo Prospect.
+2. Instale o app TurboNotas nela.
+3. Confira se aparece "Continuar com este e-mail", aceite os termos e clique.
+4. Confira: entrou logado, a loja aparece vinculada, chegou o e-mail "Criar minha senha".
+5. Em `pm2 logs maquina --lines 60 --nostream` não deve haver erros.

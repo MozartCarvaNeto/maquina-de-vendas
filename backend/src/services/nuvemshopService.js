@@ -13,7 +13,7 @@ const prisma = require('../config/db');
 const { encrypt, decrypt } = require('./crypto/settingsCrypto');
 const bridge = require('./nfe/nfeBridge');
 const nfe = require('./nfe/nfeService');
-const { isPlatformAdminEmail } = require('./accessService');
+const { isPlatformAdminEmail, startOfNextMoment, addLog } = require('./accessService');
 const storeCatalog = () => require('./storeCatalog/storeCatalogService');
 
 const TOKEN_URL = 'https://www.tiendanube.com/apps/authorize/token';
@@ -129,11 +129,102 @@ function readLinkToken(t) {
   return p;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Dá para criar a conta com o e-mail da loja? (cadastro aberto, e-mail válido e ainda sem conta no sistema) */
+async function quickStartAvailable(row) {
+  if (env.registrationMode === 'closed') return false;
+  const email = String(row.storeEmail || '').trim();
+  if (!EMAIL_RE.test(email) || isPlatformAdminEmail(email)) return false;
+  const exists = await prisma.member.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
+  return !exists;
+}
+
 async function pendingInfo(t) {
   const p = readLinkToken(t);
   const row = await prisma.nuvemshopStore.findUnique({ where: { id: p.s } });
   if (!row || row.status === 'uninstalled') throw fail(404, 'Loja não encontrada ou app desinstalado. Instale o app de novo.');
-  return { storeName: row.storeName || `Loja ${row.storeId}`, storeUrl: row.storeUrl, linked: Boolean(row.accountId) };
+  const canQuickStart = !row.accountId && (await quickStartAvailable(row));
+  return {
+    storeName: row.storeName || `Loja ${row.storeId}`, storeUrl: row.storeUrl, linked: Boolean(row.accountId),
+    canQuickStart, storeEmail: canQuickStart ? row.storeEmail : null,
+    emailTaken: !row.accountId && Boolean(row.storeEmail) && !canQuickStart && env.registrationMode !== 'closed' && EMAIL_RE.test(String(row.storeEmail))
+  };
+}
+
+/**
+ * Modelo "sem senha na instalação": com 1 clique (aceitando os termos) cria a conta com o e-mail da loja,
+ * vincula a loja e já devolve a sessão. A senha é definida depois, por um link enviado ao e-mail da loja.
+ * Só vale quando o e-mail ainda não tem conta (senão a pessoa precisa entrar para provar que a conta é dela).
+ */
+const quickLocks = new Set();
+async function quickStart(t, { acceptTerms, ip } = {}) {
+  const p = readLinkToken(t);
+  if (acceptTerms !== true) throw fail(400, 'Para criar a conta é preciso aceitar os Termos de Uso e a Política de Privacidade.');
+  const row = await prisma.nuvemshopStore.findUnique({ where: { id: p.s } });
+  if (!row || row.status === 'uninstalled') throw fail(404, 'Loja não encontrada ou app desinstalado. Instale o app de novo.');
+  if (row.accountId) throw fail(409, 'Esta loja já está vinculada a uma conta. Entre para continuar.');
+  if (!(await quickStartAvailable(row))) throw fail(409, 'Não foi possível criar a conta automaticamente. Entre ou crie sua conta para vincular a loja.');
+
+  if (quickLocks.has(row.id)) throw fail(409, 'Já estamos criando sua conta. Aguarde um instante.');
+  quickLocks.add(row.id);
+  try {
+  const bcrypt = require('bcryptjs');
+  const legal = await require('./legalService').load();
+  const email = String(row.storeEmail).trim();
+  const now = new Date();
+  const accessData = env.registrationMode === 'open'
+    ? { accessStatus: 'ativa', subscriptionStartsAt: now, subscriptionEndsAt: env.trialDays > 0 ? startOfNextMoment(now, env.trialDays) : null, plan: env.trialDays > 0 ? 'Teste grátis' : null }
+    : { accessStatus: 'pendente' };
+  // Senha aleatória que ninguém conhece: o acesso fora da Nuvemshop só existe depois do link "Criar minha senha".
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
+  const account = await prisma.account.create({
+    data: {
+      name: row.storeName || email, termsAcceptedAt: now, termsVersion: legal.version, termsAcceptedIp: String(ip || '').slice(0, 60), ...accessData,
+      members: { create: { name: row.storeName || email.split('@')[0], email, passwordHash, role: 'owner', status: 'ativo' } }
+    },
+    include: { members: true }
+  });
+  const owner = account.members[0];
+  await prisma.crmBoard.create({
+    data: {
+      userId: account.id, name: 'Funil Principal',
+      columns: { create: [['Novos', '#00b4d8'], ['Em Qualificação', '#48cae4'], ['Qualificado', '#0096c7'], ['Em Negociação', '#0077b6'], ['Fechado', '#22c55e'], ['Perdido', '#ef4444']].map(([name, color], position) => ({ name, position, color })) }
+    }
+  });
+  await addLog(account.id, 'cadastro', `Conta criada pela instalação do TurboNotas na Nuvemshop (${row.storeName || row.storeId})`, owner.email);
+  await prisma.nuvemshopStore.update({ where: { id: row.id }, data: { accountId: account.id, status: 'linked', linkedAt: now } });
+  storeCatalog().ensureAppConnection(account.id).catch(() => null);
+
+  // e-mail para definir a senha (não trava o fluxo se o e-mail falhar)
+  (async () => {
+    const resetSvc = require('./email/passwordResetService');
+    const mailer = require('./email/systemMailer');
+    const url = await resetSvc.issueLink(owner, 24 * 60);
+    await mailer.sendSystemEmailDetailed({
+      to: owner.email, accountId: account.id, subject: `Sua conta ${env.appName} foi criada`,
+      html: mailer.buildActionEmail({
+        greeting: `Olá, ${owner.name}.`,
+        intro: 'Sua conta foi criada quando você instalou o TurboNotas na sua loja Nuvemshop. Pelo app da Nuvemshop você já entra direto. Crie uma senha para também acessar o sistema completo pelo navegador. O link vale por 24 horas.',
+        buttonText: 'Criar minha senha', url, footer: 'Se você não instalou o app, ignore este e-mail.'
+      })
+    });
+  })().catch((e) => console.warn('Nuvemshop: e-mail de definição de senha não enviado:', e.message));
+
+  const session = await require('../controllers/authController').buildSession(owner.id);
+  if (!session || session.blocked) {
+    return { pending: true, storeName: row.storeName, email, message: 'Conta criada! Ela será liberada assim que for aprovada. Enviamos um e-mail para criar sua senha.' };
+  }
+  let entryUrl = null;
+  let needsPlan = false;
+  if (!session.restricted) {
+    const entry = await entryForAccount(account.id);
+    entryUrl = entry.url;
+    needsPlan = entry.reason === 'sem_plano';
+    if (entryUrl) await syncCredentials(account.id).catch(() => null);
+  }
+  return { ...session, storeName: row.storeName, email, entryUrl, needsPlan };
+  } finally { quickLocks.delete(row.id); }
 }
 
 async function link(t, accountId) {
@@ -239,6 +330,6 @@ async function handleWebhook(body) {
 }
 
 module.exports = {
-  enabled, exchangeCode, handleCallback, entryForAccount, pendingInfo, link, unlink, statusForAccount,
+  enabled, exchangeCode, handleCallback, entryForAccount, pendingInfo, quickStart, link, unlink, statusForAccount,
   syncCredentials, verifyHmac, handleWebhook, scheduleImport, ensureWebhooks, TOKEN_URL, API
 };

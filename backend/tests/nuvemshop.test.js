@@ -18,15 +18,25 @@ const tbl = (name) => ({
   update: async ({ where, data }) => { const r = T[name].find((x) => Object.entries(where).every(([k, v]) => x[k] === v)); Object.assign(r, data); return r; }
 });
 const prisma = { nuvemshopStore: tbl('nuvemshopStore'), nuvemshopLgpdRequest: tbl('nuvemshopLgpdRequest'), member: tbl('member') };
+prisma.member.findFirst = async ({ where }) => T.member.find((r) => Object.entries(where).every(([k, v]) => (v && typeof v === 'object' && 'equals' in v ? String(r[k]).toLowerCase() === String(v.equals).toLowerCase() : r[k] === v))) || null;
+prisma.account = { create: async ({ data }) => { const { members, ...rest } = data; const acc = { id: `acc${++seq}`, ...rest }; const m = { id: `mem${++seq}`, accountId: acc.id, status: 'ativo', ...members.create }; T.member.push(m); T.accounts = (T.accounts || []).concat(acc); return { ...acc, members: [m] }; } };
+prisma.crmBoard = { create: async () => ({}) };
+prisma.accessLog = { create: async () => ({}) };
+const mails = [];
 const pyCalls = [];
 const ENV = {
-  superAdminEmails: [], graceDays: 3, settingsEncryptionKey: 'a'.repeat(64), frontendUrl: 'https://app.exemplo.com', backendPublicUrl: 'https://app.exemplo.com',
+  superAdminEmails: ['admin@plataforma.com'], graceDays: 3, registrationMode: 'approval', trialDays: 0, appName: 'Turbo Prospect', settingsEncryptionKey: 'a'.repeat(64), frontendUrl: 'https://app.exemplo.com', backendPublicUrl: 'https://app.exemplo.com',
   nfe: { secret: 'segredo-interno-teste', url: 'http://127.0.0.1:5001', prefix: '/nfe-app' },
   nuvemshop: { appId: '58134', clientSecret: 'segredo-da-nuvemshop', userAgent: 'TurboNotas (t@x.com)' }
 };
 const origLoad = Module._load;
 Module._load = function (req, ...rest) {
   if (req === '../config/db') return prisma;
+  if (req === 'bcryptjs') return { hash: async () => 'hash' };
+  if (req === './legalService') return { load: async () => ({ version: 'v-test' }) };
+  if (req === '../controllers/authController') return { buildSession: async (id) => (T.blockSession ? { blocked: true } : { token: `jwt-${id}`, restricted: T.restricted === true, user: { id }, access: {} }) };
+  if (req === './email/passwordResetService') return { issueLink: async () => 'https://app.exemplo.com/redefinir-senha?token=x' };
+  if (req === './email/systemMailer') return { sendSystemEmailDetailed: async (m) => { mails.push(m); }, buildActionEmail: (o) => JSON.stringify(o) };
   if (req === './storeCatalog/storeCatalogService') return { ensureAppConnection: async () => null, dropAppConnection: async () => null };
   if (req === '../config/env' || req === '../../config/env') return ENV;
   if (req === './nfe/nfeService') return { getState: async () => ({ status: 'ativa', limit: null, storageMb: null }) };
@@ -153,6 +163,59 @@ test('order/paid de loja vinculada agenda importação; de loja desconhecida é 
   } finally { global.setTimeout = origST; }
   assert.equal(timers.length, 2); // dois agendamentos, mas o primeiro é cancelado (clearTimeout) → só o último dispara
   assert.ok(T.nuvemshopStore[0].lastOrderAt instanceof Date);
+});
+
+test('instalação sem senha: 1 clique cria a conta com o e-mail da loja, vincula e já entra', async () => {
+  reset(); mails.length = 0; T.restricted = false;
+  T.nuvemshopStore.push({ id: 'S1', storeId: '777', accountId: null, status: 'pending', tokenEnc: 'x', storeName: 'Loja do João', storeEmail: 'Joao@Loja.com' });
+  const link = bridge.signToken('n', { s: 'S1' }, 60);
+  const info = await svc.pendingInfo(link);
+  assert.equal(info.canQuickStart, true);
+  assert.equal(info.storeEmail, 'Joao@Loja.com');
+  await assert.rejects(svc.quickStart(link, { acceptTerms: false }), /Termos/);
+  const r = await svc.quickStart(link, { acceptTerms: true, ip: '9.9.9.9' });
+  assert.equal(r.token.startsWith('jwt-'), true);
+  assert.match(r.entryUrl, /^\/nfe-app\/entrar\?t=/);
+  const acc = T.accounts[0];
+  assert.equal(acc.termsVersion, 'v-test');
+  assert.equal(acc.termsAcceptedIp, '9.9.9.9');
+  assert.equal(acc.accessStatus, 'pendente'); // modo "approval": mesma regra do cadastro normal
+  assert.equal(T.member.find((m) => m.email === 'Joao@Loja.com').role, 'owner');
+  assert.equal(T.nuvemshopStore[0].accountId, acc.id);
+  assert.equal(T.nuvemshopStore[0].status, 'linked');
+  await new Promise((res) => setImmediate(res));
+  assert.equal(mails[0].to, 'Joao@Loja.com');
+  assert.match(mails[0].html, /Criar minha senha/);
+  await assert.rejects(svc.quickStart(link, { acceptTerms: true }), /já está vinculada/);
+});
+
+test('instalação sem senha: não cria conta se o e-mail já existe, é de admin ou o cadastro está fechado', async () => {
+  reset();
+  T.member.push({ id: 'M1', accountId: 'A1', role: 'owner', status: 'ativo', email: 'joao@loja.com' });
+  T.nuvemshopStore.push({ id: 'S1', storeId: '1', accountId: null, status: 'pending', storeName: 'L', storeEmail: 'JOAO@loja.com' });
+  const link = bridge.signToken('n', { s: 'S1' }, 60);
+  let info = await svc.pendingInfo(link);
+  assert.deepEqual([info.canQuickStart, info.emailTaken], [false, true]);
+  await assert.rejects(svc.quickStart(link, { acceptTerms: true }), /Entre ou crie/);
+  T.nuvemshopStore[0].storeEmail = 'admin@plataforma.com';
+  assert.equal((await svc.pendingInfo(link)).canQuickStart, false);
+  T.nuvemshopStore[0].storeEmail = null;
+  assert.equal((await svc.pendingInfo(link)).canQuickStart, false);
+  T.nuvemshopStore[0].storeEmail = 'novo@loja.com';
+  ENV.registrationMode = 'closed';
+  assert.equal((await svc.pendingInfo(link)).canQuickStart, false);
+  ENV.registrationMode = 'approval';
+  assert.equal((await svc.pendingInfo(link)).canQuickStart, true);
+  assert.equal((T.accounts || []).length, 0);
+});
+
+test('instalação sem senha: conta aguardando aprovação sem cobrança automática devolve aviso e não sessão', async () => {
+  reset(); T.blockSession = true;
+  T.nuvemshopStore.push({ id: 'S1', storeId: '1', accountId: null, status: 'pending', storeName: 'L', storeEmail: 'novo@loja.com' });
+  const r = await svc.quickStart(bridge.signToken('n', { s: 'S1' }, 60), { acceptTerms: true });
+  T.blockSession = false;
+  assert.equal(r.pending, true);
+  assert.equal(r.token, undefined);
 });
 
 test.after(() => { global.fetch = realFetch; });
