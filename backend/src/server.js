@@ -90,6 +90,9 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true }));
+// Arquivos de verificação cadastrados em Administração > Integrações e arquivos (ex.: /google123.html).
+const platformCredentials = require('./services/platformCredentialsService');
+app.use(platformCredentials.publicFileMiddleware);
 
 const io = initSocket(server, env.frontendUrl);
 app.set('io', io);
@@ -108,6 +111,10 @@ app.use('/api/billing', billingRoutes);
 app.use('/api/nfe', require('./routes/nfe.routes'));
 app.use('/api/nuvemshop', require('./routes/nuvemshop.routes'));
 app.use('/api/store-catalog', require('./routes/storeCatalog.routes'));
+const supportRoutes = require('./routes/support.routes');
+app.use('/api/support', supportRoutes.pub);
+app.use('/api/admin/support', supportRoutes.admin);
+app.use('/api/admin/credentials', require('./routes/platformCredentials.routes'));
 // Públicas (sem login): configurações da tela de entrada e aviso de pagamento do Asaas.
 app.get('/api/public/config', billingController.publicConfig);
 app.post('/api/webhooks/asaas', billingController.asaasWebhook);
@@ -156,10 +163,14 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
  */
 const frontendDistPath = path.join(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDistPath)) {
-  app.use(express.static(frontendDistPath));
+  // index:false -> a página inicial também passa pelo fallback abaixo, onde entram as meta tags de verificação do cofre.
+  app.use(express.static(frontendDistPath, { index: false }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
-    res.sendFile(path.join(frontendDistPath, 'index.html'));
+    fs.readFile(path.join(frontendDistPath, 'index.html'), 'utf8', (err, html) => {
+      if (err) return next(err);
+      res.type('html').send(platformCredentials.injectIntoHtml(html));
+    });
   });
   console.log('🖥️  Servindo o frontend compilado (frontend/dist) — acesse tudo em um único endereço.');
 }
@@ -169,6 +180,7 @@ app.use(errorHandler);
 server.listen(env.port, async () => {
   console.log(`🚀 Backend Turbo Prospect rodando na porta ${env.port}`);
   console.log(`🔐 Cadastro público: modo "${env.registrationMode}"`);
+  platformCredentials.load().catch((e) => console.warn('Cofre de integrações:', e.message));
   startFollowUpNurtureJob();
   startBroadcastSchedulerJob();
   startStoreCatalogSyncJob();

@@ -30,6 +30,7 @@ const MENU_ITEMS = [
   { path: '/notas-fiscais', label: '🧾 Notas Fiscais', adminOnly: true },
   { path: '/loja-online', label: '🛍️ Loja online', adminOnly: true },
   { path: '/bloqueios', label: '🚫 Lista de bloqueio', adminOnly: false },
+  { path: '/suporte', label: '💬 Ajuda e suporte', adminOnly: false },
   { path: '/indicacoes', label: '🤝 Indique e ganhe', adminOnly: true, hideForPlatformAdmin: true },
   { path: '/revendedor', label: '🏪 Meus clientes (revenda)', adminOnly: true, resellerOnly: true },
   { path: '/marca', label: '🎨 Marca própria', feature: ['marca_propria'], adminOnly: true },

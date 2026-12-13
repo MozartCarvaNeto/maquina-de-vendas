@@ -1,0 +1,42 @@
+/* frontend/src/pages/Suporte.css — Central de ajuda (pública) */
+.sp { min-height: 100vh; background: #f6f8fb; color: #0f172a; }
+.sp * { box-sizing: border-box; }
+.sp-top { background: #0b3a5b; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.sp-top a { color: #bfe9ff; text-decoration: none; font-weight: 600; font-size: 14px; }
+.sp-hero { background: linear-gradient(135deg, #0b3a5b, #0077b6); color: #fff; padding: 44px 20px 70px; text-align: center; }
+.sp-hero h1 { font-size: clamp(26px, 5vw, 38px); margin: 0 0 8px; }
+.sp-hero p { margin: 0 auto 22px; max-width: 560px; color: #d7efff; }
+.sp-search { max-width: 560px; margin: 0 auto; }
+.sp-search input { width: 100%; padding: 14px 18px; border-radius: 999px; border: 0; font: inherit; font-size: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.sp-wrap { max-width: 980px; margin: -40px auto 48px; padding: 0 16px; display: grid; gap: 24px; }
+.sp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 22px; box-shadow: 0 1px 3px rgba(15, 23, 42, .06); }
+.sp-card h2 { margin: 0 0 14px; font-size: 20px; }
+.sp-faq details { border-bottom: 1px solid #e2e8f0; padding: 12px 0; }
+.sp-faq details:last-child { border-bottom: 0; }
+.sp-faq summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.sp-faq summary::after { content: '+'; font-size: 20px; line-height: 1; color: #0077b6; }
+.sp-faq details[open] summary::after { content: '–'; }
+.sp-faq summary::-webkit-details-marker { display: none; }
+.sp-faq p { margin: 10px 0 0; color: #475569; line-height: 1.55; }
+.sp-faq a { color: #0077b6; }
+.sp-empty { color: #64748b; margin: 0; }
+.sp-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.sp-cat { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; font-weight: 600; }
+.sp-cat small { display: block; font-weight: 400; color: #64748b; margin-top: 2px; }
+.sp-cat.on { border-color: #0077b6; background: #eaf6fd; }
+.sp-form { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+.sp-form label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+.sp-form .full { grid-column: 1 / -1; }
+.sp-form input, .sp-form textarea { font: inherit; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; width: 100%; }
+.sp-form input:focus-visible, .sp-form textarea:focus-visible, .sp-cat:focus-visible, .sp-search input:focus-visible { outline: 3px solid #7cc4ee; outline-offset: 1px; }
+.sp-hint { font-size: 12px; color: #64748b; font-weight: 400; }
+.sp-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.sp-btn { background: #0077b6; color: #fff; border: 0; border-radius: 10px; padding: 12px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+.sp-btn[disabled] { opacity: .6; cursor: default; }
+.sp-err { background: #fef2f2; color: #991b1b; border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+.sp-ok { text-align: center; padding: 18px 8px; }
+.sp-ok .prot { display: inline-block; margin: 10px 0; font-size: 24px; font-weight: 800; letter-spacing: .04em; background: #eaf6fd; color: #0b3a5b; padding: 8px 18px; border-radius: 10px; }
+.sp-channels { display: grid; gap: 4px; font-size: 14px; color: #475569; }
+.sp-foot { text-align: center; color: #64748b; font-size: 13px; padding-bottom: 28px; }
+.sp-foot a { color: #0077b6; }
+@media (max-width: 640px) { .sp-form { grid-template-columns: 1fr; } }

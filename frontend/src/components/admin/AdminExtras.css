@@ -1,0 +1,18 @@
+/* Painéis Suporte e Integrações e arquivos (Administração) */
+.ax-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.ax-bar input, .ax-bar select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+.ax-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+.ax-item header { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; cursor: pointer; }
+.ax-badge { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #e2e8f0; white-space: nowrap; }
+.ax-badge.open { background: #fef3c7; color: #92400e; }
+.ax-badge.in_progress { background: #dbeafe; color: #1e40af; }
+.ax-badge.answered { background: #dcfce7; color: #166534; }
+.ax-badge.off { background: #fee2e2; color: #991b1b; }
+.ax-badge.on { background: #dcfce7; color: #166534; }
+.ax-msg { white-space: pre-wrap; background: #f8fafc; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+.ax-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 10px; }
+.ax-grid label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.ax-grid input, .ax-grid textarea, .ax-grid select { font: inherit; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; width: 100%; box-sizing: border-box; }
+.ax-grid .full { grid-column: 1 / -1; }
+.ax-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; background: #f1f5f9; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+.ax-reply { margin-top: 8px; border-left: 3px solid #0077b6; padding-left: 10px; font-size: 14px; white-space: pre-wrap; }

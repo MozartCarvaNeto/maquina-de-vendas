@@ -1,12 +1,12 @@
 // Nuvemshop: GET/PUT/POST https://api.nuvemshop.com.br/v1/{loja}/products  (token do app TurboNotas ou token manual).
 // Preço normal = variants[0].price; promoção = variants[0].promotional_price. Limite: 2 requisições por segundo.
-const env = require('../../../config/env');
+const cfg = require('../../nuvemshopConfig');
 const H = require('../http');
 
 const API = 'https://api.nuvemshop.com.br/v1';
 const MAX_PAGES = 40; // 40 x 100 = 4.000 produtos
 
-const headers = (c) => ({ Authentication: `bearer ${c.accessToken}`, 'User-Agent': env.nuvemshop.userAgent });
+const headers = (c) => ({ Authentication: `bearer ${c.accessToken}`, 'User-Agent': cfg.userAgent() });
 const base = (c) => `${API}/${c.storeId}`;
 const call = (c, path, opts = {}) => H.request(`${base(c)}${path}`, { platform: 'a Nuvemshop', headers: headers(c), ...opts });
 

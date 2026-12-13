@@ -80,3 +80,51 @@ CREATE TABLE IF NOT EXISTS "store_changes" (
   "appliedAt" TIMESTAMP(3)
 );
 CREATE INDEX IF NOT EXISTS "store_changes_accountId_status_idx" ON "store_changes"("accountId","status");
+
+-- ---- Suporte (/suporte) e Cofre de integrações (Administração > Integrações e arquivos) ----
+CREATE TABLE IF NOT EXISTS "support_tickets" (
+  "id" TEXT PRIMARY KEY,
+  "number" SERIAL NOT NULL,
+  "name" TEXT NOT NULL,
+  "email" TEXT NOT NULL,
+  "category" TEXT NOT NULL,
+  "subject" TEXT NOT NULL,
+  "message" TEXT NOT NULL,
+  "pageUrl" TEXT,
+  "storeRef" TEXT,
+  "status" TEXT NOT NULL DEFAULT 'open',
+  "emailSent" BOOLEAN NOT NULL DEFAULT false,
+  "emailError" TEXT,
+  "adminNote" TEXT,
+  "ip" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "support_tickets_number_key" ON "support_tickets"("number");
+CREATE INDEX IF NOT EXISTS "support_tickets_status_createdAt_idx" ON "support_tickets"("status","createdAt");
+CREATE INDEX IF NOT EXISTS "support_tickets_email_idx" ON "support_tickets"("email");
+
+CREATE TABLE IF NOT EXISTS "support_replies" (
+  "id" TEXT PRIMARY KEY,
+  "ticketId" TEXT NOT NULL REFERENCES "support_tickets"("id") ON DELETE CASCADE,
+  "body" TEXT NOT NULL,
+  "sentOk" BOOLEAN NOT NULL DEFAULT false,
+  "error" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "support_replies_ticketId_idx" ON "support_replies"("ticketId");
+
+CREATE TABLE IF NOT EXISTS "platform_credentials" (
+  "id" TEXT PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "key" TEXT NOT NULL,
+  "label" TEXT NOT NULL,
+  "valueEnc" TEXT,
+  "publicPath" TEXT,
+  "mime" TEXT,
+  "notes" TEXT,
+  "enabled" BOOLEAN NOT NULL DEFAULT true,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "platform_credentials_key_key" ON "platform_credentials"("key");

@@ -72,7 +72,7 @@ export default function Login() {
           <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required />
 
           <div className="auth-forgot">
-            <Link to="/esqueci-senha">Esqueci minha senha</Link>
+            <Link to="/esqueci-senha">Esqueci minha senha</Link> · <Link to="/suporte">Ajuda e suporte</Link>
           </div>
 
           <button className="btn-primary" type="submit" disabled={loading}>

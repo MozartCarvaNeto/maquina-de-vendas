@@ -22,11 +22,12 @@ const LINK_TTL = 30 * 60;
 const WEBHOOK_EVENTS = ['order/paid', 'app/uninstalled'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-const enabled = () => Boolean(env.nuvemshop.appId && env.nuvemshop.clientSecret && env.nfe.secret);
+const cfg = require('./nuvemshopConfig');
+const enabled = () => Boolean(cfg.appId() && cfg.clientSecret() && env.nfe.secret);
 
 // ------------------------------------------------------------------ chamadas à Nuvemshop
 async function nsFetch(url, opts = {}) {
-  const res = await fetch(url, { ...opts, headers: { 'User-Agent': env.nuvemshop.userAgent, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const res = await fetch(url, { ...opts, headers: { 'User-Agent': cfg.userAgent(), 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   let json = null;
   try { json = await res.json(); } catch { /* sem corpo */ }
   return { ok: res.ok, status: res.status, json };
@@ -35,7 +36,7 @@ async function nsFetch(url, opts = {}) {
 async function exchangeCode(code) {
   const r = await nsFetch(TOKEN_URL, {
     method: 'POST',
-    body: JSON.stringify({ client_id: env.nuvemshop.appId, client_secret: env.nuvemshop.clientSecret, grant_type: 'authorization_code', code })
+    body: JSON.stringify({ client_id: cfg.appId(), client_secret: cfg.clientSecret(), grant_type: 'authorization_code', code })
   });
   const j = r.json || {};
   const storeId = String(j.user_id ?? j.store_id ?? '');
@@ -177,8 +178,9 @@ async function syncCredentials(accountId) {
 
 // ------------------------------------------------------------------ webhooks
 function verifyHmac(rawBody, header) {
-  if (!env.nuvemshop.clientSecret || !rawBody || !header) return false;
-  const expected = crypto.createHmac('sha256', env.nuvemshop.clientSecret).update(rawBody).digest('hex');
+  const secret = cfg.clientSecret();
+  if (!secret || !rawBody || !header) return false;
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   const a = Buffer.from(String(header).trim().toLowerCase());
   const b = Buffer.from(expected);
   return a.length === b.length && crypto.timingSafeEqual(a, b);

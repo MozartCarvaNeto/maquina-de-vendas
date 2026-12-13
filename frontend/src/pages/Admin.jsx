@@ -14,6 +14,8 @@ import OfficialWhatsappPanel from '../components/admin/OfficialWhatsappPanel';
 import ResellersPanel from '../components/admin/ResellersPanel';
 import NfePanel from '../components/admin/NfePanel';
 import VideosPanel from '../components/admin/VideosPanel';
+import SupportPanel from '../components/admin/SupportPanel';
+import IntegrationsVaultPanel from '../components/admin/IntegrationsVaultPanel';
 import './Admin.css';
 
 const STATUS_LABEL = { pendente: 'Pendente', ativa: 'Ativa', expirada: 'Vencida', bloqueada: 'Bloqueada' };
@@ -596,6 +598,8 @@ export default function Admin() {
         <button className={tab === 'wabaoficial' ? 'is-active' : ''} onClick={() => setTab('wabaoficial')}>💬 WhatsApp oficial</button>
         <button className={tab === 'indicacao' ? 'is-active' : ''} onClick={() => setTab('indicacao')}>🤝 Indicação</button>
         <button className={tab === 'videos' ? 'is-active' : ''} onClick={() => setTab('videos')}>🎬 Vídeos tutoriais</button>
+        <button className={tab === 'suporte' ? 'is-active' : ''} onClick={() => setTab('suporte')}>💬 Suporte</button>
+        <button className={tab === 'integracoes' ? 'is-active' : ''} onClick={() => setTab('integracoes')}>🔑 Integrações e arquivos</button>
         <button className={tab === 'termos' ? 'is-active' : ''} onClick={() => setTab('termos')}>📜 Termos e privacidade</button>
       </div>
 
@@ -607,6 +611,8 @@ export default function Admin() {
       {tab === 'revenda' && <ResellersPanel />}
       {tab === 'nfe' && <NfePanel />}
       {tab === 'videos' && <VideosPanel />}
+      {tab === 'suporte' && <SupportPanel />}
+      {tab === 'integracoes' && <IntegrationsVaultPanel />}
       {tab === 'wabaoficial' && <OfficialWhatsappPanel />}
 
       {tab === 'clientes' && (

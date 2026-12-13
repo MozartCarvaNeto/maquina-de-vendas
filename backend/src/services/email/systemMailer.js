@@ -72,13 +72,13 @@ async function getPlatformAdminAccountIds() {
  * Antes só havia 1 e 2: cliente novo não tem e-mail configurado, então "Esqueci minha senha" não chegava nunca.
  * Devolve { via, attempts } com o resultado de cada tentativa (usado também no teste do painel Admin).
  */
-async function sendSystemEmailDetailed({ to, subject, html, accountId }) {
+async function sendSystemEmailDetailed({ to, subject, html, accountId, replyTo }) {
   const attempts = [];
 
   if (isConfigured()) {
     try {
       const s = env.systemSmtp;
-      await getTransport().sendMail({ from: s.from || s.user, to, subject, html });
+      await getTransport().sendMail({ from: s.from || s.user, to, subject, html, ...(replyTo ? { replyTo } : {}) });
       attempts.push({ via: 'SMTP do sistema', ok: true });
       return { via: 'system', attempts };
     } catch (error) {
@@ -102,7 +102,7 @@ async function sendSystemEmailDetailed({ to, subject, html, accountId }) {
   for (const target of accountIds) {
     try {
       const provider = await getEmailProvider(target.id);
-      await provider.sendEmail({ to, subject, html });
+      await provider.sendEmail({ to, subject, html, ...(replyTo ? { replyTo } : {}) });
       attempts.push({ via: target.label, ok: true });
       return { via: 'account', attempts };
     } catch (error) {

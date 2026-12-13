@@ -36,7 +36,7 @@ const prisma = {
 };
 const origLoad = Module._load;
 Module._load = function (req, ...rest) {
-  if (req === '../../config/db') return prisma;
+  if (req === '../../config/db' || req === '../config/db') return prisma;
   if (/config\/env$/.test(req)) return ENV;
   if (req === 'axios') return {};
   return origLoad.call(this, req, ...rest);

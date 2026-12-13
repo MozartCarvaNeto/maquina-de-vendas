@@ -52,6 +52,8 @@ module.exports = {
     from: process.env.SYSTEM_MAIL_FROM || ''
   },
   supportContact: process.env.SUPPORT_CONTACT || '',
+  // Para onde chegam os chamados da página /suporte.
+  supportEmail: process.env.SUPPORT_EMAIL || 'mozartcarvaneto@gmail.com',
   appName: process.env.APP_NAME || 'Turbo Prospect',
 
   // ---- Emissor de NF-e (serviço Python em nfe-emissor/, só acessível por dentro do servidor) ----

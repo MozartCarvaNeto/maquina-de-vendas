@@ -1564,3 +1564,59 @@ model StoreChange {
   @@index([accountId, status])
   @@map("store_changes")
 }
+
+// ---- Suporte: chamados abertos pela página pública /suporte ----
+model SupportTicket {
+  id         String   @id @default(uuid())
+  number     Int      @unique @default(autoincrement())
+  name       String
+  email      String
+  category   String // duvida | problema | cobranca | reclamacao | sugestao | privacidade | parceria
+  subject    String
+  message    String   @db.Text
+  pageUrl    String?
+  storeRef   String? // loja/pedido/conta citado pelo cliente
+  status     String   @default("open") // open | in_progress | answered | closed
+  emailSent  Boolean  @default(false)
+  emailError String?  @db.Text
+  adminNote  String?  @db.Text
+  ip         String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  replies SupportReply[]
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@map("support_tickets")
+}
+
+model SupportReply {
+  id        String        @id @default(uuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  body      String        @db.Text
+  sentOk    Boolean       @default(false)
+  error     String?       @db.Text
+  createdAt DateTime      @default(now())
+
+  @@index([ticketId])
+  @@map("support_replies")
+}
+
+// ---- Cofre da plataforma (Administração > Integrações e arquivos): tokens, arquivos de verificação e meta tags ----
+model PlatformCredential {
+  id         String   @id @default(uuid())
+  kind       String // token | file | meta
+  key        String   @unique // token: NOME_EM_MAIUSCULAS | file: file:/caminho | meta: meta:nome
+  label      String
+  valueEnc   String?  @db.Text // criptografado (token/meta: o valor; file: o conteúdo em base64)
+  publicPath String? // file: caminho público (ex.: /google123.html)
+  mime       String?
+  notes      String?  @db.Text
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("platform_credentials")
+}
