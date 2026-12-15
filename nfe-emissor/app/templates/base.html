@@ -32,6 +32,13 @@
 {% elif ambiente_atual == '1' %}
 <div class="faixa producao">PRODUÇÃO: as notas emitidas têm valor fiscal.</div>
 {% endif %}
+{% if cont and cont.ativa %}
+<div class="faixa contingencia">
+  {% if cont.modo == 'manual' %}CONTINGÊNCIA FORÇADA ({{ cont.svc }}): todas as notas estão sendo emitidas pela SEFAZ Virtual de Contingência.
+  {% else %}SEFAZ INDISPONÍVEL: as notas estão sendo emitidas em contingência ({{ cont.svc }}) e têm o mesmo valor fiscal.{% endif %}
+  <a href="{{ url_for('main.empresa_form') }}#contingencia">Detalhes</a>
+</div>
+{% endif %}
 {% endif %}
 <main>
   {% with mensagens = get_flashed_messages(with_categories=true) %}

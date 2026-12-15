@@ -121,3 +121,6 @@ td.vazio, p.vazio { color: var(--suave); text-align: center; padding: 18px; }
 .convite { position: relative; border-left: 4px solid #0077b6; margin-bottom: 1rem; }
 .convite .fechar { position: absolute; top: .6rem; right: .8rem; margin: 0; }
 .convite .link { background: none; border: 0; color: #667; cursor: pointer; font-size: .85rem; text-decoration: underline; padding: 0; }
+
+.faixa.contingencia { background: #7a3e00; color: #fff; }
+.faixa.contingencia a { color: #ffe2b8; text-decoration: underline; }

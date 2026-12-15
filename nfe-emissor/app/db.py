@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS notas (
     info_adicional TEXT,
     total_nf TEXT,
     xml_assinado TEXT, xml_proc TEXT,
+    contingencia TEXT,                              -- SVC-AN / SVC-RS (vazio = emissão normal)
     protocolo TEXT, c_stat TEXT, x_motivo TEXT, recibo TEXT,
     dh_emissao TEXT, dh_autorizacao TEXT,
     cancel_protocolo TEXT, cancel_xml TEXT, cancel_motivo TEXT, cancel_dh TEXT,
@@ -164,6 +165,9 @@ def migrar(con: sqlite3.Connection):
             con.execute(f"ALTER TABLE {tabela} ADD COLUMN pendente INTEGER NOT NULL DEFAULT 0")
         if "pendencias" not in cols:
             con.execute(f"ALTER TABLE {tabela} ADD COLUMN pendencias TEXT NOT NULL DEFAULT ''")
+    cols_notas = _colunas(con, "notas")
+    if cols_notas and "contingencia" not in cols_notas:   # SVC-AN / SVC-RS quando emitida em contingência
+        con.execute("ALTER TABLE notas ADD COLUMN contingencia TEXT")
     # produtos antigos sem NCM válido passam a aparecer como pendentes (não impede nada que já funcionava)
     con.execute("UPDATE produtos SET pendente = 1, pendencias = 'NCM deve ter 8 dígitos.' "
                 "WHERE pendente = 0 AND length(COALESCE(ncm, '')) != 8")

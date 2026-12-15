@@ -15,7 +15,7 @@ from pathlib import Path
 SERVICOS = ("NFeAutorizacao4", "NFeRetAutorizacao4", "NFeConsultaProtocolo4",
             "NFeStatusServico4", "NFeRecepcaoEvento4")
 
-VERIFICADOS = {"SP"}
+VERIFICADOS = {"SP", "SVC-AN"}
 
 
 def _asmx(base: str, nomes: dict[str, str]) -> dict[str, str]:
@@ -37,6 +37,7 @@ _SVRS_PATHS = {
     "NFeRecepcaoEvento4": "recepcaoevento/recepcaoevento4.asmx",
 }
 _SVAN_PATHS = {s: f"{s}/{s}.asmx" for s in SERVICOS}
+_SVC_AN_PATHS = {s: f"{s}/{s}.asmx" for s in SERVICOS}   # www.svc.fazenda.gov.br/NFeAutorizacao4/...
 
 
 def _java_style(base: str) -> dict[str, str]:
@@ -60,6 +61,16 @@ AUTORIZADORES: dict[str, dict[str, dict[str, str]]] = {
     "SVAN": {
         "1": _asmx("https://www.sefazvirtual.fazenda.gov.br/", _SVAN_PATHS),
         "2": _asmx("https://hom.sefazvirtual.fazenda.gov.br/", _SVAN_PATHS),
+    },
+    # --- Contingência (SEFAZ Virtual). SVC-AN conferido na página da SEFAZ-SP; SVC-RS NÃO conferido
+    #     (usa os mesmos endereços do SVRS): confirme no Portal Nacional da NF-e.
+    "SVC-AN": {
+        "1": _asmx("https://www.svc.fazenda.gov.br/", _SVC_AN_PATHS),
+        "2": _asmx("https://hom.svc.fazenda.gov.br/", _SVC_AN_PATHS),
+    },
+    "SVC-RS": {
+        "1": _asmx("https://nfe.svrs.rs.gov.br/ws/", _SVRS_PATHS),
+        "2": _asmx("https://nfe-homologacao.svrs.rs.gov.br/ws/", _SVRS_PATHS),
     },
     "MG": {
         "1": _java_style("https://nfe.fazenda.mg.gov.br/nfe2/services/"),
@@ -95,6 +106,17 @@ UF_AUTORIZADOR = {
 
 def autorizador_da_uf(uf: str) -> str:
     return UF_AUTORIZADOR.get(uf, "SVRS")
+
+
+# Contingência: UFs que usam a SVC-RS; todas as demais usam a SVC-AN (Ambiente Nacional).
+# Confirme a sua UF em nfe.fazenda.gov.br; dá para trocar em Configurações > Contingência.
+UF_SVC_RS = {"AM", "BA", "CE", "GO", "MA", "MS", "MT", "PE", "PR"}
+CONTINGENCIAS = ("SVC-AN", "SVC-RS")
+TP_EMIS_SVC = {"SVC-AN": 6, "SVC-RS": 7}   # tpEmis da NF-e: 6 = SVC-AN, 7 = SVC-RS
+
+
+def contingencia_da_uf(uf: str) -> str:
+    return "SVC-RS" if uf in UF_SVC_RS else "SVC-AN"
 
 
 def padrao(autorizador: str, ambiente: str) -> dict[str, str]:

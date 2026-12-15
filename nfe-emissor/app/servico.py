@@ -1,16 +1,17 @@
 """Orquestração: banco de dados + certificado + XML + assinatura + SEFAZ."""
 import json
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from lxml import etree
 
-from . import security
+from . import catalogo, security
 from .nfe import sefaz, xsd
 from .nfe.assinatura import assinar, verificar
 from .nfe.certificado import Certificado, CertificadoErro, carregar_pfx, pem_temporario
 from .nfe.chave import gerar_cnf
-from .nfe.sefaz_urls import autorizador_da_uf
+from .nfe.sefaz_urls import (CONTINGENCIAS, TP_EMIS_SVC, autorizador_da_uf, contingencia_da_uf)
 from .nfe.tabelas import UF_CODIGO
 from .nfe.util import ZERO, normalizar_cnpj, parse_decimal, q2
 from .nfe.xml_builder import (NS, DadosInvalidos, construir_nfe, serializar, validar_dados)
@@ -120,8 +121,8 @@ def urls_personalizadas(db, cfg) -> dict:
     return tabela
 
 
-def _contexto(db, cfg, empresa: dict, pem: str) -> sefaz.Contexto:
-    autorizador = empresa.get("autorizador") or autorizador_da_uf(empresa["uf"])
+def _contexto(db, cfg, empresa: dict, pem: str, autorizador: str | None = None) -> sefaz.Contexto:
+    autorizador = autorizador or empresa.get("autorizador") or autorizador_da_uf(empresa["uf"])
     return sefaz.Contexto(autorizador=autorizador, ambiente=str(empresa["ambiente"]), pem=pem,
                           timeout=cfg["SEFAZ_TIMEOUT"], ca_bundle=cfg["SEFAZ_CA_BUNDLE"], data_dir=cfg["DATA_DIR"],
                           urls_override=urls_personalizadas(db, cfg))
@@ -138,6 +139,134 @@ def _arquivar_xml(cfg, chave: str, sufixo: str, xml: str, dh: datetime):
     pasta = cfg["XML_DIR"] / f"{dh:%Y-%m}"
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / f"{chave}-{sufixo}.xml").write_text(xml, encoding="utf-8")
+
+
+# ----------------------------------------------------------------------------------------
+# Contingência (SVC-AN / SVC-RS)
+# ----------------------------------------------------------------------------------------
+MODOS_CONTINGENCIA = ("auto", "manual", "desligada")
+CACHE_SONDA = 60          # segundos: reaproveita o último teste da SEFAZ
+SONDA_RECENTE = 30 * 60   # o aviso no painel some se o último teste for mais velho que isso
+TIMEOUT_SONDA = 10        # o teste de status não pode travar a emissão
+X_JUST_SVC = "Indisponibilidade do ambiente de autorizacao da SEFAZ de origem"
+
+
+class _TrocarParaSvc(Exception):
+    """A SEFAZ normal está fora e a nota ainda NÃO foi recebida por ela: pode ir para a SVC."""
+
+
+def contingencia_modo(db) -> str:
+    modo = catalogo.ler_ajuste(db, "contingencia_modo", "auto")
+    return modo if modo in MODOS_CONTINGENCIA else "auto"
+
+
+def autorizador_normal(empresa: dict) -> str:
+    return empresa.get("autorizador") or autorizador_da_uf(empresa["uf"] or "")
+
+
+def autorizador_svc(db, empresa: dict) -> str:
+    escolhido = catalogo.ler_ajuste(db, "contingencia_autorizador")
+    return escolhido if escolhido in CONTINGENCIAS else contingencia_da_uf(empresa["uf"] or "")
+
+
+def definir_contingencia(db, modo: str, svc: str = ""):
+    if modo not in MODOS_CONTINGENCIA:
+        raise ErroNegocio("Modo de contingência inválido.")
+    if svc and svc not in CONTINGENCIAS:
+        raise ErroNegocio("Serviço de contingência inválido.")
+    catalogo.gravar_ajuste(db, "contingencia_modo", modo)
+    catalogo.gravar_ajuste(db, "contingencia_autorizador", svc)
+    if modo == "manual":
+        if not catalogo.ler_ajuste(db, "contingencia_desde"):
+            catalogo.gravar_ajuste(db, "contingencia_desde", datetime.now().astimezone().isoformat(timespec="seconds"))
+    else:
+        catalogo.gravar_ajuste(db, "contingencia_desde", "")
+    db.commit()
+
+
+def _ler_sonda(db) -> dict | None:
+    try:
+        d = json.loads(catalogo.ler_ajuste(db, "sefaz_sonda") or "null")
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and "t" in d else None
+
+
+def _gravar_sonda(db, online: bool, motivo: str, cstat: str | None = None):
+    anterior = _ler_sonda(db)
+    catalogo.gravar_ajuste(db, "sefaz_sonda", json.dumps(
+        {"t": time.time(), "online": online, "motivo": motivo[:300], "cstat": cstat}))
+    if contingencia_modo(db) == "auto":
+        if not online and (anterior is None or anterior.get("online", True)):
+            catalogo.gravar_ajuste(db, "contingencia_desde", datetime.now().astimezone().isoformat(timespec="seconds"))
+        elif online:
+            catalogo.gravar_ajuste(db, "contingencia_desde", "")
+    db.commit()
+
+
+def sondar(db, cfg, empresa: dict, cert: Certificado, autorizador: str | None = None,
+           forcar: bool = False) -> dict:
+    """Pergunta à SEFAZ se está de pé (serviço de status). Só 'fora do ar' de verdade vira contingência:
+    erro de certificado, TLS ou endereço faltando segue pelo caminho normal e mostra o erro real."""
+    normal = autorizador is None
+    if normal and not forcar:
+        antiga = _ler_sonda(db)
+        if antiga and time.time() - antiga["t"] < CACHE_SONDA:
+            return {"online": antiga["online"], "motivo": antiga.get("motivo", ""),
+                    "cstat": antiga.get("cstat"), "cache": True}
+    with pem_temporario(cert) as pem:
+        ctx = _contexto(db, cfg, empresa, pem, autorizador)
+        ctx.timeout = min(ctx.timeout, TIMEOUT_SONDA)
+        try:
+            r = sefaz.status_servico(UF_CODIGO[empresa["uf"]], ctx)
+        except (sefaz.SefazIndisponivel, sefaz.SefazTimeout) as exc:
+            saida = {"online": False, "motivo": str(exc), "cstat": None}
+        except (sefaz.SefazErro, KeyError) as exc:
+            saida = {"online": True, "motivo": f"Não foi possível testar: {exc}", "cstat": None,
+                     "indeterminado": True}
+        else:
+            fora = r["cstat"] in ("108", "109")   # 108/109 = serviço paralisado
+            saida = {"online": not fora, "cstat": r["cstat"],
+                     "motivo": f"{r['cstat']} - {r['xmotivo']}"}
+    saida["autorizador"] = ctx.autorizador
+    if normal:
+        _gravar_sonda(db, saida["online"], saida["motivo"], saida.get("cstat"))
+    return saida
+
+
+def verificar_sefaz(db, cfg) -> dict:
+    """Testa a SEFAZ normal e a de contingência (botão 'Verificar agora')."""
+    empresa = carregar_empresa(db)
+    if empresa["uf"] not in UF_CODIGO:
+        raise ErroNegocio("Preencha a UF da empresa antes de testar.")
+    cert = carregar_certificado(cfg, empresa)
+    return {"normal": sondar(db, cfg, empresa, cert, forcar=True),
+            "svc": sondar(db, cfg, empresa, cert, autorizador=autorizador_svc(db, empresa))}
+
+
+def estado_contingencia(db, empresa: dict | None = None) -> dict:
+    """Resumo para o painel: está em contingência agora?"""
+    empresa = empresa or carregar_empresa(db)
+    modo = contingencia_modo(db)
+    sonda = _ler_sonda(db)
+    fora = bool(sonda and not sonda["online"] and time.time() - sonda["t"] < SONDA_RECENTE)
+    return {"modo": modo, "svc": autorizador_svc(db, empresa),
+            "ativa": modo == "manual" or (modo == "auto" and fora),
+            "motivo": (sonda or {}).get("motivo", "") if fora else "",
+            "desde": catalogo.ler_ajuste(db, "contingencia_desde")}
+
+
+def _dh_cont(db, dh: datetime) -> datetime:
+    """dhCont: quando a contingência começou (nunca depois da emissão nem de mais de 24 h atrás)."""
+    texto = catalogo.ler_ajuste(db, "contingencia_desde")
+    try:
+        desde = datetime.fromisoformat(texto)
+    except ValueError:
+        return dh
+    if desde.tzinfo is None:
+        desde = desde.replace(tzinfo=dh.tzinfo)
+    desde = desde.astimezone(dh.tzinfo).replace(microsecond=0)
+    return desde if dh - timedelta(hours=24) <= desde <= dh else dh
 
 
 # ----------------------------------------------------------------------------------------
@@ -192,11 +321,35 @@ def emitir(db, cfg, nota_id: int) -> dict:
     else:
         numero = proximo_numero(db, ambiente, serie)
 
+    # Contingência: manual = sempre pela SVC; automático = testa a SEFAZ antes de enviar.
+    modo = contingencia_modo(db)
+    svc, motivo = None, ""
+    if modo == "manual":
+        svc, motivo = autorizador_svc(db, empresa), "contingência ativada manualmente"
+    elif modo == "auto" and empresa["uf"] in UF_CODIGO:
+        sonda = sondar(db, cfg, empresa, cert)
+        if not sonda["online"]:
+            svc, motivo = autorizador_svc(db, empresa), sonda["motivo"]
+    args = (db, cfg, nota_id, nota, cliente, itens, empresa, cert, numero, ambiente, serie)
+    try:
+        return _transmitir(*args, svc=svc, motivo=motivo, pode_trocar=(modo == "auto" and not svc))
+    except _TrocarParaSvc as exc:
+        _gravar_sonda(db, False, str(exc))
+        return _transmitir(*args, svc=autorizador_svc(db, empresa), motivo=str(exc), pode_trocar=False)
+
+
+def _transmitir(db, cfg, nota_id, nota, cliente, itens, empresa, cert, numero, ambiente, serie, *,
+                svc: str | None, motivo: str, pode_trocar: bool) -> dict:
+    """Monta, assina e envia a NF-e. `svc` = None envia ao autorizador normal; senão à SVC indicada
+    (a nota é refeita com tpEmis 6/7, o que muda a chave de acesso)."""
     dh = agora(cfg)
     nota.update(serie=serie)
+    extra = {}
+    if svc:
+        extra = dict(tp_emis=TP_EMIS_SVC[svc], dh_cont=_dh_cont(db, dh), x_just=X_JUST_SVC)
     nfe_el, chave, _calc = construir_nfe(
         empresa, cliente, itens, nota, numero=numero, dh_emissao=dh, cnf=gerar_cnf(numero),
-        tp_amb=ambiente, ver_proc=cfg["VER_PROC"])
+        tp_amb=ambiente, ver_proc=cfg["VER_PROC"], **extra)
     inf = nfe_el.find(f"{{{NS}}}infNFe")
     assinar(nfe_el, inf, cert)
     if not verificar(nfe_el):  # autoteste: nunca deve falhar
@@ -217,17 +370,35 @@ def emitir(db, cfg, nota_id: int) -> dict:
     # grava como 'pendente' ANTES de enviar: se a conexão cair, sabemos que é preciso consultar
     db.execute("UPDATE notas SET status='pendente', numero=?, ambiente=?, serie=?, chave=?, "
                "xml_assinado=?, xml_proc=NULL, protocolo=NULL, c_stat=NULL, x_motivo=NULL, "
-               "dh_emissao=?, total_nf=? WHERE id=?",
+               "dh_emissao=?, total_nf=?, contingencia=? WHERE id=?",
                (numero, ambiente, serie, chave, xml_assinado, dh.isoformat(),
-                format(q2(_calc["totais"]["vNF"]), "f"), nota_id))
+                format(q2(_calc["totais"]["vNF"]), "f"), svc, nota_id))
     db.commit()
     _arquivar_xml(cfg, chave, "nfe-assinada", xml_assinado, dh)
 
     with pem_temporario(cert) as pem:
-        ctx = _contexto(db, cfg, empresa, pem)
+        ctx = _contexto(db, cfg, empresa, pem, svc)
         try:
             r = sefaz.autorizar(nfe_el, chave, str(nota_id), ctx)
         except sefaz.SefazTimeout as exc:
+            db.execute("UPDATE notas SET x_motivo=? WHERE id=?", (str(exc), nota_id))
+            db.commit()
+            raise ErroNegocio(f"{exc} A nota ficou PENDENTE: use 'Consultar situação' antes de "
+                              "tentar de novo.") from exc
+        except sefaz.SefazIndisponivel as exc:
+            if exc.nunca_enviou:
+                # a requisição nem saiu: a SEFAZ com certeza não recebeu a nota
+                db.execute("UPDATE notas SET status='rascunho', x_motivo=? WHERE id=?",
+                           (str(exc), nota_id))
+                db.commit()
+                if pode_trocar:
+                    raise _TrocarParaSvc(str(exc)) from exc
+                if svc:
+                    raise ErroNegocio(
+                        f"A SEFAZ e a contingência {svc} estão indisponíveis agora ({exc}). "
+                        "A nota continua como rascunho: tente de novo em alguns minutos.") from exc
+                raise ErroNegocio(str(exc)) from exc
+            # caiu no meio da resposta: pode ter sido processada. Não reenvia: consulte primeiro.
             db.execute("UPDATE notas SET x_motivo=? WHERE id=?", (str(exc), nota_id))
             db.commit()
             raise ErroNegocio(f"{exc} A nota ficou PENDENTE: use 'Consultar situação' antes de "
@@ -239,7 +410,14 @@ def emitir(db, cfg, nota_id: int) -> dict:
             db.commit()
             raise ErroNegocio(str(exc)) from exc
 
-    _log(db, nota_id, "autorizacao", ambiente, r["cstat"], r["xmotivo"], r["resposta"])
+    _log(db, nota_id, "autorizacao" + (f" ({svc})" if svc else ""), ambiente, r["cstat"],
+         r["xmotivo"], r["resposta"])
+    if pode_trocar and r["cstat"] in ("108", "109"):
+        # a SEFAZ respondeu que está paralisada: não recebeu a nota, a SVC resolve
+        db.execute("UPDATE notas SET status='rascunho', x_motivo=? WHERE id=?",
+                   (f"{r['cstat']} - {r['xmotivo']}", nota_id))
+        db.commit()
+        raise _TrocarParaSvc(f"{r['cstat']} - {r['xmotivo']}")
     db.execute("UPDATE notas SET status=?, c_stat=?, x_motivo=?, protocolo=?, recibo=?, "
                "dh_autorizacao=?, xml_proc=? WHERE id=?",
                (r["status"], r["cstat"], r["xmotivo"], r.get("protocolo"), r.get("recibo"),
@@ -247,6 +425,8 @@ def emitir(db, cfg, nota_id: int) -> dict:
     db.commit()
     if r["status"] == "autorizada":
         _arquivar_xml(cfg, chave, "procNFe", r["xml_proc"], dh)
+    r["contingencia"] = svc
+    r["motivo_contingencia"] = motivo
     return r
 
 
@@ -260,7 +440,7 @@ def consultar(db, cfg, nota_id: int) -> dict:
     if nota["xml_assinado"]:
         nfe_el = etree.fromstring(nota["xml_assinado"].encode("utf-8"))
     with pem_temporario(cert) as pem:
-        ctx = _contexto(db, cfg, empresa, pem)
+        ctx = _contexto(db, cfg, empresa, pem, nota.get("contingencia") or None)
         ctx.ambiente = str(nota["ambiente"] or empresa["ambiente"])
         try:
             r = sefaz.consultar_chave(nota["chave"], nfe_el, ctx)
@@ -298,7 +478,7 @@ def cancelar(db, cfg, nota_id: int, justificativa: str) -> dict:
     cert = carregar_certificado(cfg, empresa)
     dh = agora(cfg)
     with pem_temporario(cert) as pem:
-        ctx = _contexto(db, cfg, empresa, pem)
+        ctx = _contexto(db, cfg, empresa, pem, nota.get("contingencia") or None)
         ctx.ambiente = str(nota["ambiente"])
         try:
             r = sefaz.cancelar(cert=cert, cuf=UF_CODIGO[empresa["uf"]],

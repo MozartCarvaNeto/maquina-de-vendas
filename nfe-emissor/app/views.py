@@ -19,7 +19,7 @@ from .db import get_db
 from .nfe import tabelas as T
 from .nfe import tls
 from .nfe.danfe import gerar_danfe
-from .nfe.sefaz_urls import SERVICOS, VERIFICADOS, autorizador_da_uf, listar_urls
+from .nfe.sefaz_urls import CONTINGENCIAS, SERVICOS, VERIFICADOS, autorizador_da_uf, listar_urls
 from .nfe.sefaz_urls import padrao as sefaz_padrao
 from .nfe.util import (limpar_texto, normalizar_cnpj, parse_decimal, sem_acento, so_digitos, validar_cnpj,
                        validar_documento)
@@ -71,15 +71,20 @@ _VERSAO_ESTATICOS = _versao_estaticos()
 def contexto_global():
     ambiente = None
     cota = None
+    cont = None
     if getattr(g, "conta", None):
         db = get_db()
+        try:
+            cont = servico.estado_contingencia(db)
+        except Exception:   # o aviso nunca pode derrubar uma página
+            cont = None
         row = db.execute("SELECT ambiente FROM empresa WHERE id = 1").fetchone()
         ambiente = row["ambiente"] if row else None
         cota = tenant.uso(db)
         espaco = tenant.uso_espaco()
     else:
         espaco = None
-    return {"T": T, "NOTA_STATUS": T.NOTA_STATUS, "ambiente_atual": ambiente, "cota": cota, "espaco": espaco,
+    return {"T": T, "NOTA_STATUS": T.NOTA_STATUS, "ambiente_atual": ambiente, "cota": cota, "cont": cont, "espaco": espaco,
             "somente_leitura": getattr(g, "somente_leitura", False), "asset_v": _VERSAO_ESTATICOS}
 
 
@@ -210,6 +215,9 @@ def empresa_form():
         autorizador_efetivo=autorizador, url_verificada=autorizador in VERIFICADOS,
         url_cadastrada=all(urls["2"].values()) and all(urls["1"].values()),
         urls=urls, alteradas=alteradas, servicos=SERVICOS,
+        cont=servico.estado_contingencia(db, empresa), svc_opcoes=CONTINGENCIAS,
+        autorizador_svc=servico.autorizador_svc(db, empresa),
+        svc_escolhido=catalogo.ler_ajuste(db, "contingencia_autorizador"),
         cadeia_ok=tls.tem_cadeia(current_app.config["DATA_DIR"]),
         ultimo=servico.ultimo_numero(db, empresa["ambiente"], empresa["serie"]),
         tem_logo=logo.existe(), logo_versao=logo.versao())
@@ -403,6 +411,37 @@ def empresa_cadeia():
     except tls.CadeiaErro as exc:
         flash(str(exc), "erro")
     return redirect(url_for("main.empresa_form") + "#certificado")
+
+
+@bp.post("/contingencia")
+@login_required
+def contingencia_salvar():
+    modo = _f("modo")
+    svc = _f("svc")
+    try:
+        servico.definir_contingencia(get_db(), modo, svc)
+    except servico.ErroNegocio as exc:
+        flash(str(exc), "erro")
+    else:
+        flash({"auto": "Contingência automática ativada: o emissor testa a SEFAZ e usa a SVC sozinho quando preciso.",
+               "manual": "Contingência FORÇADA: todas as notas vão pela SVC até você voltar ao modo automático.",
+               "desligada": "Contingência desligada: se a SEFAZ cair, a emissão falha e a nota fica como rascunho."}[modo],
+              "ok" if modo != "manual" else "aviso")
+    return redirect(url_for("main.empresa_form") + "#contingencia")
+
+
+@bp.post("/contingencia/verificar")
+@login_required
+def contingencia_verificar():
+    try:
+        r = servico.verificar_sefaz(get_db(), tenant.cfg())
+    except servico.ErroNegocio as exc:
+        flash(str(exc), "erro")
+    else:
+        for rotulo, x in (("SEFAZ normal", r["normal"]), ("Contingência", r["svc"])):
+            flash(f"{rotulo} ({x.get('autorizador', '')}): {'no ar' if x['online'] else 'FORA DO AR'} - {x['motivo']}",
+                  "ok" if x["online"] else "erro")
+    return redirect(url_for("main.empresa_form") + "#contingencia")
 
 
 @bp.post("/configuracoes/testar")
@@ -1077,7 +1116,10 @@ def nota_emitir(nota_id):
         return redirect(url_for("main.nota", nota_id=nota_id))
     r = _acao(nota_id, lambda: servico.emitir(get_db(), tenant.cfg(), nota_id))
     if r:
-        if r["status"] == "autorizada":
+        if r["status"] == "autorizada" and r.get("contingencia"):
+            flash(f"NF-e autorizada em CONTINGÊNCIA ({r['contingencia']})! Protocolo {r['protocolo']}. "
+                  "A SEFAZ da sua UF estava indisponível; a nota tem o mesmo valor fiscal.", "aviso")
+        elif r["status"] == "autorizada":
             flash(f"NF-e autorizada! Protocolo {r['protocolo']}.", "ok")
         else:
             flash(f"{r['status'].capitalize()}: {r['cstat']} - {r['xmotivo']}", "erro")

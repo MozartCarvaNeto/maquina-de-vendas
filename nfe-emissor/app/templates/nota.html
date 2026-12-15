@@ -13,6 +13,9 @@
     <div><span>Emissão</span>{{ n.dh_emissao|data_br if n.dh_emissao else '-' }}</div>
     <div><span>Autorização</span>{{ n.dh_autorizacao|data_br if n.dh_autorizacao else '-' }}</div>
   </div>
+  {% if n.contingencia %}
+    <div class="alerta aviso">Emitida em <strong>contingência ({{ n.contingencia }})</strong> porque a SEFAZ da UF estava indisponível. Tem o mesmo valor fiscal.</div>
+  {% endif %}
   {% if n.chave %}<p class="chave"><span>Chave de acesso</span>{{ n.chave }}</p>{% endif %}
   {% if n.protocolo %}<p><span class="rot">Protocolo</span> {{ n.protocolo }}</p>{% endif %}
   {% if n.c_stat or n.x_motivo %}

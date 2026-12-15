@@ -261,7 +261,8 @@ def _grupo_pis_cofins(imposto, nome: str, ln: dict):
 
 def construir_nfe(empresa: dict, cliente: dict, itens: list[dict], nota: dict, *,
                   numero: int, dh_emissao: datetime, cnf: str, tp_amb: str,
-                  ver_proc: str = "NFeEmissor 1.0"):
+                  ver_proc: str = "NFeEmissor 1.0", tp_emis: int = 1,
+                  dh_cont: datetime | None = None, x_just: str | None = None):
     """Devolve (elemento NFe sem assinatura, chave de acesso, dict de cálculos)."""
     erros = validar_dados(empresa, cliente, itens, nota)
     if erros:
@@ -275,7 +276,7 @@ def construir_nfe(empresa: dict, cliente: dict, itens: list[dict], nota: dict, *
     cnpj = normalizar_cnpj(empresa["cnpj"])
     serie = int(nota.get("serie") or empresa.get("serie") or 1)
     chave = montar_chave(UF_CODIGO[uf_emit], dh_emissao.strftime("%y%m"), cnpj, "55",
-                         serie, numero, 1, cnf)
+                         serie, numero, tp_emis, cnf)
 
     nfe = etree.Element(_tag("NFe"), nsmap={None: NS})
     inf = etree.SubElement(nfe, _tag("infNFe"), Id=f"NFe{chave}", versao=VERSAO)
@@ -293,7 +294,7 @@ def construir_nfe(empresa: dict, cliente: dict, itens: list[dict], nota: dict, *
     _sub(ide, "idDest", "1" if uf_emit == uf_dest else "2")
     _sub(ide, "cMunFG", so_digitos(empresa["cod_municipio"]))
     _sub(ide, "tpImp", "1")
-    _sub(ide, "tpEmis", "1")
+    _sub(ide, "tpEmis", str(tp_emis))
     _sub(ide, "cDV", chave[-1])
     _sub(ide, "tpAmb", tp_amb)
     _sub(ide, "finNFe", "1")
@@ -304,6 +305,9 @@ def construir_nfe(empresa: dict, cliente: dict, itens: list[dict], nota: dict, *
         _sub(ide, "indIntermed", str(nota.get("ind_intermed") or "0"))
     _sub(ide, "procEmi", "0")
     _sub(ide, "verProc", ver_proc)
+    if tp_emis != 1:   # contingência: data/hora de entrada e justificativa (15 a 256 caracteres)
+        _sub(ide, "dhCont", (dh_cont or dh_emissao).isoformat(timespec="seconds"))
+        _sub(ide, "xJust", limpar_texto(x_just or "", 256))
 
     # ---- emit ----
     emit = _sub(inf, "emit")

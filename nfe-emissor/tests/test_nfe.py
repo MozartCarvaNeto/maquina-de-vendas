@@ -509,10 +509,13 @@ class TestAplicacaoWeb(unittest.TestCase):
                     "recibo": None, "resposta": "<ok/>",
                     "xml_proc": sefaz.montar_nfe_proc(
                         nfe_el, _ret_autorizacao(chave).find(f"{{{NS}}}protNFe"))}
-        with mock.patch("app.servico.sefaz.autorizar", side_effect=falso_autorizar):
+        online = {"cstat": "107", "xmotivo": "Servico em Operacao", "tempo_medio": None, "resposta": "<x/>"}
+        with mock.patch("app.servico.sefaz.status_servico", return_value=online), \
+                mock.patch("app.servico.sefaz.autorizar", side_effect=falso_autorizar):
             r = self.post("/notas/1/emitir", {}, token_de="/notas/1")
         html = r.get_data(as_text=True)
         self.assertIn("NF-e autorizada", html)
+        self.assertNotIn("CONTINGÊNCIA", html)
 
         with self.app.test_request_context("/"):
             from flask import g as _g

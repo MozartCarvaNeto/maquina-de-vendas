@@ -3,7 +3,7 @@
 {% block titulo %}Configurações - Emissor de NF-e{% endblock %}
 {% block conteudo %}
 <h1>Configurações</h1>
-<p class="atalhos"><a href="#logotipo">Logotipo</a> · <a href="#certificado">Certificado digital</a> · <a href="#sefaz">Endereços da SEFAZ</a></p>
+<p class="atalhos"><a href="#logotipo">Logotipo</a> · <a href="#certificado">Certificado digital</a> · <a href="#contingencia">Contingência</a> · <a href="#sefaz">Endereços da SEFAZ</a></p>
 
 <form method="post" action="{{ url_for('main.empresa_salvar') }}" class="cartao">
   {{ csrf() }}
@@ -136,6 +136,38 @@
     {{ csrf() }}
     <button class="botao secundario" type="submit" {{ 'disabled' if not e.cert_arquivo }}>Testar conexão com a SEFAZ</button>
   </form>
+</section>
+
+<section class="cartao" id="contingencia">
+  <h2>Contingência (SEFAZ fora do ar)</h2>
+  <p><small>Quando a SEFAZ da sua UF cai, o emissor continua emitindo pela <strong>SEFAZ Virtual de Contingência</strong>
+  ({{ autorizador_svc }} para a sua UF). As notas autorizadas assim têm o mesmo valor fiscal e o mesmo protocolo;
+  não é preciso reenviar nada depois. O DANFE sai com o aviso de contingência.</small></p>
+  {% if cont.ativa %}
+    <div class="alerta aviso">Em contingência agora{% if cont.motivo %}: {{ cont.motivo }}{% endif %}.</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('main.contingencia_salvar') }}">
+    {{ csrf() }}
+    <label class="check"><input type="radio" name="modo" value="auto" {{ 'checked' if cont.modo == 'auto' }}>
+      <strong>Automático (recomendado)</strong>: testa a SEFAZ antes de cada nota e usa a contingência sozinho; volta ao normal quando ela voltar.</label>
+    <label class="check"><input type="radio" name="modo" value="manual" {{ 'checked' if cont.modo == 'manual' }}>
+      <strong>Forçar contingência</strong>: todas as notas vão pela SVC até você voltar ao automático (use se a SEFAZ responde, mas está instável).</label>
+    <label class="check"><input type="radio" name="modo" value="desligada" {{ 'checked' if cont.modo == 'desligada' }}>
+      <strong>Desligada</strong>: se a SEFAZ cair, a nota fica como rascunho.</label>
+    <label class="campo m"><span>Serviço de contingência</span>
+      <select name="svc">
+        <option value="" {{ 'selected' if not svc_escolhido }}>Automático pela UF ({{ autorizador_svc }})</option>
+        {% for o in svc_opcoes %}<option value="{{ o }}" {{ 'selected' if svc_escolhido == o }}>{{ o }}</option>{% endfor %}
+      </select>
+      <small>Só mude se o Portal Nacional da NF-e indicar outro para a sua UF.</small></label>
+    <button class="botao" type="submit">Salvar</button>
+  </form>
+  <form method="post" action="{{ url_for('main.contingencia_verificar') }}" class="espaco">
+    {{ csrf() }}
+    <button class="botao secundario" type="submit" {{ 'disabled' if not e.cert_arquivo }}>Verificar a SEFAZ agora</button>
+  </form>
+  <p><small>Se a conexão cair <em>depois</em> do envio, a nota fica "Pendente" e não vai para a contingência
+  automaticamente: use "Consultar situação" primeiro, para a mesma nota não ser autorizada duas vezes.</small></p>
 </section>
 
 <section class="cartao" id="sefaz">

@@ -317,6 +317,10 @@ class _Desenho:
         self.titulo(topo, "Dados adicionais")
         info = _g(self.inf, "infAdic/infCpl")
         linhas = simpleSplit(info, "Helvetica", 7, 190 * mm) if info else []
+        tp_emis = _g(self.inf, "ide/tpEmis")
+        if tp_emis in ("6", "7"):
+            svc = "SVC-AN" if tp_emis == "6" else "SVC-RS"
+            linhas.insert(0, f"NF-e EMITIDA EM CONTINGÊNCIA ({svc}) - SEFAZ de origem indisponível.")
         if self.homolog:
             linhas.insert(0, "AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL")
         altura = max(20, len(linhas) * 3.2 + 4)

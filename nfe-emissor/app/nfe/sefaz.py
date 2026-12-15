@@ -27,6 +27,15 @@ class SefazErro(Exception):
     """Falha de comunicação ou resposta inesperada."""
 
 
+class SefazIndisponivel(SefazErro):
+    """Não conseguiu nem conectar (fora do ar, sem rede, HTTP 5xx). Se `nunca_enviou`, a nota
+    com certeza NÃO chegou à SEFAZ e pode ser emitida em contingência sem risco de duplicar."""
+
+    def __init__(self, msg: str, nunca_enviou: bool = False):
+        super().__init__(msg)
+        self.nunca_enviou = nunca_enviou
+
+
 class SefazTimeout(SefazErro):
     """A SEFAZ pode ter processado a nota mesmo sem responder: CONSULTE antes de reenviar."""
 
@@ -41,6 +50,25 @@ class Contexto:
     urls_override: dict | Path | None = None   # alterações feitas em Configurações
     data_dir: Path | None = None               # onde fica a cadeia ICP-Brasil baixada
     auto_cadeia: bool = True                   # baixa a cadeia sozinho se faltar
+
+
+def _nunca_conectou(exc) -> bool:
+    """True quando o erro é de conexão recusada/DNS: a requisição nem saiu do servidor."""
+    import urllib3.exceptions as ue
+    tipos = tuple(getattr(ue, n) for n in ("NewConnectionError", "ConnectTimeoutError",
+                                           "NameResolutionError") if hasattr(ue, n))
+    visto = set()
+    pilha = [exc]
+    while pilha:
+        e = pilha.pop()
+        if id(e) in visto or e is None:
+            continue
+        visto.add(id(e))
+        if isinstance(e, tipos):
+            return True
+        pilha.extend(a for a in getattr(e, "args", ()) if isinstance(a, BaseException))
+        pilha.append(getattr(e, "reason", None))
+    return False
 
 
 def _t(nome: str) -> str:
@@ -108,14 +136,22 @@ def chamar(servico: str, xml_msg: str, ctx: Contexto):
             "segurança da SEFAZ use \"Baixar cadeia ICP-Brasil\" (ou envie o arquivo "
             f"ACcompactado.zip do site do ITI). Detalhe: {str(exc)[-300:]}"
         ) from exc
+    except requests.exceptions.ConnectTimeout as exc:
+        raise SefazIndisponivel("Não foi possível conectar à SEFAZ (tempo esgotado).",
+                                nunca_enviou=True) from exc
     except requests.exceptions.Timeout as exc:
         raise SefazTimeout("A SEFAZ não respondeu a tempo.") from exc
+    except requests.exceptions.ConnectionError as exc:
+        raise SefazIndisponivel(f"Não foi possível conectar à SEFAZ: {str(exc)[:200]}",
+                                nunca_enviou=_nunca_conectou(exc)) from exc
     except requests.exceptions.RequestException as exc:
         raise SefazErro(f"Erro de rede ao falar com a SEFAZ: {str(exc)[:200]}") from exc
 
     try:
         raiz = etree.fromstring(resp.content)
     except etree.XMLSyntaxError as exc:
+        if resp.status_code >= 500:   # 502/503/504: o servidor da SEFAZ está fora do ar
+            raise SefazIndisponivel(f"A SEFAZ está fora do ar (HTTP {resp.status_code}).") from exc
         raise SefazErro(f"Resposta inválida da SEFAZ (HTTP {resp.status_code}).") from exc
 
     falha = raiz.xpath("//*[local-name()='Fault']")
