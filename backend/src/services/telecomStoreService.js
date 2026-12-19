@@ -9,7 +9,7 @@ const wallet = require('./walletService');
 
 const REF = 'telepack:';
 const RESERVE_MIN = 30;
-const KINDS = ['minutes', 'did'];
+const KINDS = ['minutes', 'did', 'ia'];   // ia = pacote de respostas da IA incluída (campo `minutes` guarda a quantidade de respostas)
 const DIRECTIONS = ['saida', 'entrada', 'ambos'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digits = (v) => String(v || '').replace(/\D/g, '');
@@ -29,7 +29,7 @@ function serializePack(p) {
 
 function cleanPack(input = {}, current = null) {
   const kind = input.kind !== undefined ? input.kind : current?.kind;
-  if (!KINDS.includes(kind)) throw fail(400, 'Tipo inválido: use minutes ou did.');
+  if (!KINDS.includes(kind)) throw fail(400, 'Tipo inválido: use minutes, did ou ia.');
   const name = String(input.name !== undefined ? input.name : current?.name || '').trim().slice(0, 80);
   if (!name) throw fail(400, 'Dê um nome ao pacote.');
   const price = Number(input.priceBrl !== undefined ? String(input.priceBrl).replace(',', '.') : (current ? current.priceCents / 100 : NaN));
@@ -40,10 +40,10 @@ function cleanPack(input = {}, current = null) {
     isActive: input.isActive !== undefined ? Boolean(input.isActive) : current ? current.isActive : true,
     sortOrder: Math.round(Number(input.sortOrder !== undefined ? input.sortOrder : current?.sortOrder || 0)) || 0
   };
-  if (kind === 'minutes') {
+  if (kind === 'minutes' || kind === 'ia') {
     const minutes = Math.round(Number(input.minutes !== undefined ? input.minutes : current?.minutes));
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1000000) throw fail(400, 'Informe a quantidade de minutos (1 a 1.000.000).');
-    const direction = input.direction !== undefined ? input.direction : current?.direction || 'saida';
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1000000) throw fail(400, kind === 'ia' ? 'Informe a quantidade de respostas (1 a 1.000.000).' : 'Informe a quantidade de minutos (1 a 1.000.000).');
+    const direction = kind === 'ia' ? 'ambos' : input.direction !== undefined ? input.direction : current?.direction || 'saida';
     if (!DIRECTIONS.includes(direction)) throw fail(400, 'Direção inválida: saida, entrada ou ambos.');
     const validDays = Math.round(Number(input.validDays !== undefined ? input.validDays : current?.validDays || 30));
     if (!Number.isFinite(validDays) || validDays < 1 || validDays > 3650) throw fail(400, 'Validade inválida (1 a 3650 dias).');
@@ -140,6 +140,27 @@ async function consumeMinutes(accountId, direction, seconds) {
   return used;
 }
 
+// ------------------------------------------------------------------ pacotes de respostas da IA
+async function iaBundles(accountId, now = new Date()) {
+  return prisma.telecomPurchase.findMany({
+    where: { accountId, kind: 'ia', status: 'paid', remainingSeconds: { gt: 0 }, expiresAt: { gt: now } },
+    orderBy: { expiresAt: 'asc' }
+  });
+}
+const iaRepliesLeft = async (accountId) => (await iaBundles(accountId)).reduce((a, b) => a + b.remainingSeconds, 0);
+
+/** Gasta 1 resposta do pacote que vence primeiro. Devolve o id do pacote usado, ou null se não há saldo. */
+async function consumeIaReply(accountId) {
+  for (let guard = 0; guard < 5; guard++) {
+    const list = await iaBundles(accountId);
+    if (!list.length) return null;
+    const r = await prisma.telecomPurchase.updateMany({ where: { id: list[0].id, remainingSeconds: { gte: 1 } }, data: { remainingSeconds: { decrement: 1 } } });
+    if (r.count) return list[0].id;
+  }
+  return null;
+}
+const refundIaReply = (id) => prisma.telecomPurchase.updateMany({ where: { id }, data: { remainingSeconds: { increment: 1 } } }).catch(() => null);
+
 // ------------------------------------------------------------------ compra
 async function ensureCustomer(accountId, cpfCnpj) {
   const account = await prisma.account.findUnique({ where: { id: accountId } });
@@ -168,7 +189,7 @@ async function purchase({ accountId, packId, method = 'asaas', cpfCnpj, didNumbe
   }
   const row = await prisma.telecomPurchase.create({
     data: {
-      accountId, packId: pack.id, kind: pack.kind, name: pack.name, quantity: pack.kind === 'minutes' ? pack.minutes : 1,
+      accountId, packId: pack.id, kind: pack.kind, name: pack.name, quantity: pack.kind === 'minutes' || pack.kind === 'ia' ? pack.minutes : 1,
       direction: pack.direction, priceCents: pack.priceCents, monthlyCents: pack.monthlyCents || 0, method, didNumber: number
     }
   });
@@ -229,6 +250,13 @@ async function applyPurchase(id) {
   const row = await prisma.telecomPurchase.findUnique({ where: { id } });
   if (!row) return { status: 'ignored' };
   const now = new Date();
+  if (row.kind === 'ia') {
+    // respostas de IA: remainingSeconds guarda as respostas restantes (reaproveita a coluna)
+    const pack = row.packId ? await prisma.telecomPack.findUnique({ where: { id: row.packId } }).catch(() => null) : null;
+    await prisma.telecomPurchase.update({ where: { id }, data: { remainingSeconds: row.quantity, expiresAt: addDays(now, pack?.validDays || 90) } });
+    await recordAsaasSale(row).catch((e) => console.warn('Extrato do pacote:', e.message));
+    return { status: 'applied', replies: row.quantity };
+  }
   if (row.kind === 'minutes') {
     const pack = row.packId ? await prisma.telecomPack.findUnique({ where: { id: row.packId } }).catch(() => null) : null;
     const days = pack?.validDays || 30;
@@ -278,6 +306,7 @@ async function listMine(accountId) {
     purchases: rows.map((r) => ({
       id: r.id, kind: r.kind, name: r.name, quantity: r.quantity, priceCents: r.priceCents, status: r.status, method: r.method,
       didNumber: r.didNumber, minutesLeft: r.kind === 'minutes' && r.status === 'paid' ? Math.floor(r.remainingSeconds / 60) : null,
+      repliesLeft: r.kind === 'ia' && r.status === 'paid' ? r.remainingSeconds : null,
       expiresAt: r.expiresAt, createdAt: r.createdAt, paidAt: r.paidAt, payUrl: r.status === 'pending' ? r.invoiceUrl : null
     }))
   };
@@ -293,5 +322,5 @@ async function listAllPurchases(limit = 100) {
 module.exports = {
   REF, serializePack, cleanPack, listPublic, listAdmin, createPack, updatePack, deletePack,
   availableNumbers, purchase, isPackPayment, applyPaid, applyPurchase, listMine, listAllPurchases,
-  bundleSeconds, consumeMinutes, bundles
+  bundleSeconds, consumeMinutes, bundles, iaRepliesLeft, consumeIaReply, refundIaReply, iaBundles
 };

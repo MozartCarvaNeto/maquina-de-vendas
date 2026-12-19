@@ -49,33 +49,67 @@ async function used(accountId) {
 
 class LimitError extends Error {
   constructor(limit) {
-    super(`O limite mensal de ${limit} respostas da IA incluída foi atingido. Cadastre a sua chave em Configurações › Inteligência Artificial para continuar sem limite.`);
+    super(`O limite mensal de ${limit} respostas da IA incluída foi atingido. Compre um pacote de respostas ou cadastre a sua chave em Configurações › Inteligência Artificial para continuar sem limite.`);
     this.code = 'PLATFORM_AI_LIMIT';
   }
 }
 
-/** Reserva 1 resposta. Lança LimitError se passou do limite. */
+const store = () => require('../telecomStoreService');
+
+/**
+ * Reserva 1 resposta: primeiro a franquia mensal, depois os pacotes comprados.
+ * Devolve de onde saiu ({source:'month'} ou {source:'pack', id}); lança LimitError se não há mais nada.
+ */
 async function consume(accountId, limit) {
   const period = currentPeriod();
-  const row = await prisma.usageCounter.upsert({
-    where: { accountId_period_metric: { accountId, period, metric: METRIC } },
-    update: { value: { increment: 1 } },
-    create: { accountId, period, metric: METRIC, value: 1 }
-  });
-  if (row.value > limit) {
-    await prisma.usageCounter.update({
-      where: { accountId_period_metric: { accountId, period, metric: METRIC } },
-      data: { value: { decrement: 1 } }
-    }).catch(() => {});
-    throw new LimitError(limit);
+  const where = { accountId_period_metric: { accountId, period, metric: METRIC } };
+  const row = await prisma.usageCounter.upsert({ where, update: { value: { increment: 1 } }, create: { accountId, period, metric: METRIC, value: 1 } });
+  if (row.value <= limit) {
+    if (row.value === Math.ceil(limit * 0.8)) warn(accountId, 80, row.value, limit);
+    return { source: 'month' };
   }
+  await prisma.usageCounter.update({ where, data: { value: { decrement: 1 } } }).catch(() => {});
+  const packId = await store().consumeIaReply(accountId);
+  if (packId) return { source: 'pack', id: packId };
+  warn(accountId, 100, limit, limit);
+  throw new LimitError(limit);
 }
 
-async function refund(accountId) {
-  await prisma.usageCounter.update({
+async function refund(accountId, taken) {
+  if (taken?.source === 'pack') return store().refundIaReply(taken.id);
+  return prisma.usageCounter.update({
     where: { accountId_period_metric: { accountId, period: currentPeriod(), metric: METRIC } },
     data: { value: { decrement: 1 } }
   }).catch(() => {});
+}
+
+/** Avisa o dono da conta (e-mail) uma única vez por mês em 80% e em 100% do limite. Nunca atrapalha a resposta. */
+function warn(accountId, pct, used, limit) {
+  (async () => {
+    const metric = `ai_included_warn${pct}`;
+    const period = currentPeriod();
+    const where = { accountId_period_metric: { accountId, period, metric } };
+    if (await prisma.usageCounter.findUnique({ where })) return;
+    await prisma.usageCounter.create({ data: { accountId, period, metric, value: 1 } });   // trava: só o primeiro avisa
+    const owner = await prisma.member.findFirst({ where: { accountId, role: 'owner', status: 'ativo' }, select: { email: true, name: true } });
+    if (!owner?.email) return;
+    const mailer = require('../email/systemMailer');
+    const appName = env.appName || 'Turbo Prospect';
+    const base = (env.frontendUrl || '').replace(/\/$/, '');
+    const fim = pct === 100;
+    await mailer.sendSystemEmailDetailed({
+      to: owner.email, accountId,
+      subject: fim ? `A IA incluída do seu plano chegou ao limite do mês` : `Você já usou 80% da IA incluída do mês`,
+      html: mailer.buildActionEmail({
+        greeting: `Olá, ${owner.name || ''}.`,
+        intro: fim
+          ? `Você usou as ${limit} respostas de IA incluídas neste mês. Seu atendente automático parou de responder sozinho até o mês virar. Para continuar agora, compre um pacote de respostas ou cadastre a sua própria chave de IA (sem limite).`
+          : `Você já usou ${used} das ${limit} respostas de IA incluídas neste mês. Quando acabar, o atendente automático para de responder sozinho. Dá para comprar um pacote extra ou cadastrar a sua própria chave de IA.`,
+        buttonText: 'Ver minhas respostas de IA', url: `${base}/configuracoes`,
+        footer: `${appName}: aviso automático, enviado uma vez por mês.`
+      })
+    });
+  })().catch((e) => console.warn('Aviso de limite da IA não enviado:', e.message));
 }
 
 /** Provedor que conta cada resposta no limite do cliente e devolve a reserva se a IA falhar. */
@@ -89,11 +123,11 @@ class IncludedAiProvider extends IAiProvider {
   }
 
   async generateReply(systemPrompt, history, userMessage) {
-    await consume(this.accountId, this.limit);
+    const taken = await consume(this.accountId, this.limit);
     try {
       return await this.inner.generateReply(systemPrompt, history, userMessage);
     } catch (error) {
-      await refund(this.accountId);
+      await refund(this.accountId, taken);
       throw error;
     }
   }
@@ -121,7 +155,11 @@ async function status(accountId) {
   const inner = await buildProviderFromSettings(platformId);
   if (!inner) return { available: false };
   const u = await used(accountId);
-  return { available: true, limit, used: u, remaining: Math.max(0, limit - u), period: currentPeriod() };
+  const packReplies = await store().iaRepliesLeft(accountId).catch(() => 0);
+  return {
+    available: true, limit, used: u, remaining: Math.max(0, limit - u) + packReplies,
+    monthRemaining: Math.max(0, limit - u), packReplies, period: currentPeriod(), warn: u >= Math.ceil(limit * 0.8)
+  };
 }
 
 module.exports = { METRIC, LimitError, IncludedAiProvider, providerFor, status, monthlyLimit, resetCache, currentPeriod };

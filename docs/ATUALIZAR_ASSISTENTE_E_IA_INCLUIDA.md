@@ -12,7 +12,7 @@
    PLATFORM_AI_LIMIT_MONTH=300
    ```
    `0` desliga a IA incluída. Cada resposta do robô (ou do teste) conta 1; se a IA falhar, a resposta não é contada. **O custo é seu**: faça a conta (`respostas × custo da IA`) antes de prometer números nos planos. Valor inválido (letras) também desliga.
-3. Quando o limite de um cliente acaba, o robô para de responder sozinho naquela conta e a tela de Configurações pede a chave própria. (Ainda não há aviso por e-mail nem venda de pacote extra: está no plano.)
+3. Quando o limite de um cliente acaba, o robô para de responder sozinho naquela conta e a tela de Configurações pede a chave própria. (Aviso por e-mail e pacotes extras: veja `ATUALIZAR_MODELOS_E_PACOTES_IA.md`.)
 
 ## Como aplicar
 Windows (extraia o zip por cima do projeto):

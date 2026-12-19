@@ -104,11 +104,16 @@ function AdminPacks({ flash }) {
       {form && (
         <div className="gw-form">
           <div className="gw-row">
-            <div><label>Tipo</label><select value={form.kind} onChange={set('kind')} disabled={!!form.id}><option value="minutes">Pacote de minutos</option><option value="did">Número de telefone</option></select></div>
-            <div><label>Nome (o cliente vê)</label><input value={form.name} onChange={set('name')} placeholder={form.kind === 'minutes' ? 'Ex.: 500 minutos' : 'Ex.: Número de São Paulo (11)'} /></div>
+            <div><label>Tipo</label><select value={form.kind} onChange={set('kind')} disabled={!!form.id}><option value="minutes">Pacote de minutos</option><option value="did">Número de telefone</option><option value="ia">Pacote de respostas da IA</option></select></div>
+            <div><label>Nome (o cliente vê)</label><input value={form.name} onChange={set('name')} placeholder={form.kind === 'minutes' ? 'Ex.: 500 minutos' : form.kind === 'ia' ? 'Ex.: +1.000 respostas da IA' : 'Ex.: Número de São Paulo (11)'} /></div>
             <div><label>Preço (R$)</label><input value={form.priceBrl} onChange={set('priceBrl')} placeholder="mínimo 5,00" /></div>
           </div>
-          {form.kind === 'minutes' ? (
+          {form.kind === 'ia' ? (
+            <div className="gw-row">
+              <div><label>Respostas da IA</label><input value={form.minutes ?? ''} onChange={set('minutes')} /></div>
+              <div><label>Validade (dias)</label><input value={form.validDays} onChange={set('validDays')} /></div>
+            </div>
+          ) : form.kind === 'minutes' ? (
             <div className="gw-row">
               <div><label>Minutos</label><input value={form.minutes ?? ''} onChange={set('minutes')} /></div>
               <div><label>Vale para</label><select value={form.direction} onChange={set('direction')}><option value="saida">Ligações feitas</option><option value="entrada">Ligações recebidas</option><option value="ambos">Feitas e recebidas</option></select></div>
@@ -134,7 +139,7 @@ function AdminPacks({ flash }) {
           {data.packs.map((p) => (
             <tr key={p.id}>
               <td>{p.name}</td>
-              <td>{p.kind === 'minutes' ? `${p.minutes} min · ${DIR[p.direction]} · ${p.validDays} dias` : `Número${p.didPrefix ? ` (${p.didPrefix}…)` : ''} · mensalidade ${cents(p.monthlyCents)}`}</td>
+              <td>{p.kind === 'ia' ? `${p.minutes} respostas da IA · ${p.validDays} dias` : p.kind === 'minutes' ? `${p.minutes} min · ${DIR[p.direction]} · ${p.validDays} dias` : `Número${p.didPrefix ? ` (${p.didPrefix}…)` : ''} · mensalidade ${cents(p.monthlyCents)}`}</td>
               <td>{cents(p.priceCents)}</td><td>{p.isActive ? '🟢 À venda' : '⚪ Fora de venda'}</td>
               <td className="gw-actions"><button type="button" className="btn-secondary-small" onClick={() => edit(p)}>Editar</button><button type="button" className="btn-secondary-small" onClick={() => toggle(p)}>{p.isActive ? 'Tirar de venda' : 'Pôr à venda'}</button></td>
             </tr>

@@ -50,6 +50,7 @@ export default function Configuracoes() {
   const [aiSaving, setAiSaving] = useState(false);
   const [configuredAiProviders, setConfiguredAiProviders] = useState([]);
   const [includedAi, setIncludedAi] = useState(null);
+  const [iaBuy, setIaBuy] = useState({ busy: false, msg: '', cpf: '' });
   const [configuredSettings, setConfiguredSettings] = useState([]);
   const [configuredAiDetails, setConfiguredAiDetails] = useState({});
   const [messages, setMessages] = useState({});
@@ -876,10 +877,44 @@ export default function Configuracoes() {
 
         <div className="card">
           <h3>🤖 Inteligência Artificial</h3>
-          {includedAi?.available && configuredAiProviders.length === 0 && (
-            <div className="env-banner" style={{ background: '#ecfdff', color: '#0077b6', marginBottom: 12 }}>
-              ✅ <strong>A IA já está incluída no seu plano</strong>: não precisa cadastrar chave nenhuma. Neste mês você usou {includedAi.used} de {includedAi.limit} respostas.
-              {includedAi.remaining === 0 && ' O limite acabou: cadastre a sua chave abaixo para continuar sem limite.'}
+          {includedAi?.available && (
+            <div className="env-banner" style={{ background: includedAi.warn ? '#fff7ed' : '#ecfdff', color: includedAi.warn ? '#9a3412' : '#0077b6', marginBottom: 12 }}>
+              {configuredAiProviders.length === 0
+                ? <>✅ <strong>A IA já está incluída no seu plano</strong>: não precisa cadastrar chave nenhuma.</>
+                : <>A IA incluída vale para as campanhas sem chave própria.</>}
+              {' '}Neste mês você usou {includedAi.used} de {includedAi.limit} respostas
+              {includedAi.packReplies > 0 && <> e tem mais {includedAi.packReplies} em pacotes comprados</>}.
+              {includedAi.remaining === 0 && ' O limite acabou: compre um pacote abaixo ou cadastre a sua chave para continuar.'}
+              {includedAi.remaining > 0 && includedAi.warn && ' Está acabando: compre um pacote para não parar o atendimento.'}
+            </div>
+          )}
+          {includedAi?.available && (includedAi.packs || []).length > 0 && (includedAi.wallet?.enabled || includedAi.asaas) && (
+            <div style={{ marginBottom: 12 }}>
+              <strong>Comprar mais respostas</strong>
+              <p className="card-desc">Valem por um tempo e só são usadas depois que as respostas do mês acabarem.</p>
+              {(includedAi.packs || []).map((pk) => (
+                <div key={pk.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' }}>
+                  <span style={{ flex: 1, minWidth: 180 }}>{pk.name}: {pk.replies} respostas, valem {pk.validDays} dias</span>
+                  <strong>R$ {(pk.priceCents / 100).toFixed(2).replace('.', ',')}</strong>
+                  <button type="button" className="btn-primary" disabled={iaBuy.busy} onClick={async () => {
+                    const method = includedAi.wallet?.enabled && Number(includedAi.wallet.balanceBrl || 0) * 100 >= pk.priceCents ? 'wallet' : 'asaas';
+                    if (method === 'asaas' && !iaBuy.cpf.trim()) { setIaBuy((b) => ({ ...b, msg: 'Para pagar por Pix ou boleto, informe o CPF ou CNPJ no campo abaixo.' })); return; }
+                    setIaBuy((b) => ({ ...b, busy: true, msg: '' }));
+                    try {
+                      const { data } = await api.post('/settings/ai/included/purchase', { packId: pk.id, method, cpfCnpj: iaBuy.cpf.trim() || undefined });
+                      if (data.payUrl) window.open(data.payUrl, '_blank', 'noopener');
+                      setIaBuy((b) => ({ ...b, busy: false, msg: data.paid ? 'Pacote liberado.' : 'Cobrança criada: pague na janela que abriu. O pacote libera sozinho após o pagamento.' }));
+                      loadAiProviders();
+                    } catch (err) {
+                      setIaBuy((b) => ({ ...b, busy: false, msg: err.response?.data?.error || 'Não foi possível comprar agora. Tente de novo.' }));
+                    }
+                  }}>Comprar</button>
+                </div>
+              ))}
+              {!includedAi.wallet?.enabled && (
+                <input value={iaBuy.cpf} onChange={(e) => setIaBuy((b) => ({ ...b, cpf: e.target.value }))} placeholder="CPF ou CNPJ (só na primeira compra por Pix/boleto)" style={{ maxWidth: 360 }} />
+              )}
+              {iaBuy.msg && <p className="card-desc" role="status">{iaBuy.msg}</p>}
             </div>
           )}
           <p className="card-desc">{includedAi?.available ? 'Opcional: cadastre a sua própria chave para usar sem limite mensal.' : 'Configure quantos provedores quiser. Cada campanha escolhe qual usar.'}</p>

@@ -1,4 +1,5 @@
 // frontend/src/pages/Comecar.jsx — assistente de início: do cadastro ao robô respondendo, em 4 passos.
+import { SEGMENTOS, segmentoPorId } from '../utils/segmentos';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -29,6 +30,7 @@ export default function Comecar() {
   const [erro, setErro] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ company: '', offer: '', site: '', objective: 'vender', tone: 'cordial' });
+  const [segmento, setSegmento] = useState('');
 
   const [conexoes, setConexoes] = useState([]);
   const [qr, setQr] = useState(null);
@@ -88,6 +90,13 @@ export default function Comecar() {
   }, [passo, conectado, conexaoId, carregar]);
   useEffect(() => { fimChat.current?.scrollIntoView({ behavior: 'smooth' }); }, [chat]);
 
+  function escolherSegmento(id) {
+    const seg = segmentoPorId(id);
+    setSegmento(id);
+    if (!seg) return;
+    setForm((f) => ({ ...f, offer: seg.offer || f.offer, objective: seg.objective, tone: seg.tone }));
+  }
+
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   async function criarAtendente(e) {
@@ -104,7 +113,11 @@ export default function Comecar() {
         isDefault: true,
         botEnabled: false,
         catalogUrl: form.site.trim() || null,
-        botConfig: { company: form.company.trim(), offer: form.offer.trim(), objective: form.objective, tone: form.tone, persona: 'Assistente' }
+        botConfig: {
+          ...(campanha?.botConfig || {}),
+          ...(() => { const g = segmentoPorId(segmento); return g ? { audience: g.audience, rules: g.rules, forbidden: g.forbidden, faq: g.faq, handoff: g.handoff, closing: g.closing } : {}; })(),
+          company: form.company.trim(), offer: form.offer.trim(), objective: form.objective, tone: form.tone, persona: 'Assistente'
+        }
       };
       const { data } = campanha
         ? await api.put(`/campaigns/${campanha.id}`, corpo)
@@ -188,6 +201,17 @@ export default function Comecar() {
         <form className="cm-card" onSubmit={criarAtendente}>
           <h2>Conte sobre seu negócio</h2>
           <p className="cm-help">É com isso que a IA aprende a falar com seus clientes. Dá para mudar tudo depois em Campanhas.</p>
+          <fieldset>
+            <legend>Qual é o seu tipo de negócio? <span className="cm-opt">(já preenche regras e respostas prontas)</span></legend>
+            <div className="cm-options">
+              {SEGMENTOS.map((g) => (
+                <label key={g.id} className={`cm-option ${segmento === g.id ? 'is-on' : ''}`}>
+                  <input type="radio" name="seg" checked={segmento === g.id} onChange={() => escolherSegmento(g.id)} />
+                  <strong>{g.emoji} {g.label}</strong>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <label>Nome do negócio
             <input value={form.company} onChange={set('company')} maxLength={120} placeholder="Ex.: Mutantes Tattoo & Piercing" required />
           </label>

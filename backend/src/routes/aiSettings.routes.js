@@ -11,7 +11,8 @@ router.use(auth);
 router.get('/', aiSettingsController.listMyProviders);
 router.get('/included', aiSettingsController.includedStatus);
 
-// Alterar chaves: só dono/administrador.
+// Alterar chaves e comprar pacotes: só dono/administrador.
+router.post('/included/purchase', requireRole(['owner', 'admin']), aiSettingsController.includedPurchase);
 router.get('/providers', requireRole(['owner', 'admin']), aiSettingsController.listAvailableProviders);
 router.post('/', requireRole(['owner', 'admin']), aiSettingsController.saveProvider);
 router.delete('/:provider', requireRole(['owner', 'admin']), aiSettingsController.deleteProvider);

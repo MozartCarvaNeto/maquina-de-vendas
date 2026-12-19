@@ -14,11 +14,36 @@ exports.listAvailableProviders = async (req, res, next) => {
   }
 };
 
-/** IA incluída pela plataforma: disponível? quanto do limite mensal já foi usado? */
+/** IA incluída pela plataforma: disponível? quanto já foi usado? pacotes à venda e formas de pagar. */
 exports.includedStatus = async (req, res, next) => {
   try {
-    res.json(await require('../services/ai/platformAiService').status(req.userId));
+    const status = await require('../services/ai/platformAiService').status(req.userId);
+    if (!status.available) return res.json(status);
+    const store = require('../services/telecomStoreService');
+    const walletSvc = require('../services/walletService');
+    const asaas = require('../services/billing/asaasClient');
+    const [packs, w] = await Promise.all([store.listPublic(), walletSvc.getWallet(req.userId).catch(() => null)]);
+    res.json({
+      ...status,
+      packs: packs.filter((p) => p.kind === 'ia').map((p) => ({ id: p.id, name: p.name, description: p.description, replies: p.minutes, validDays: p.validDays, priceCents: p.priceCents })),
+      wallet: { enabled: Boolean(w?.enabled), balanceBrl: w?.balanceBrl || 0 },
+      asaas: asaas.isEnabled()
+    });
   } catch (error) {
+    next(error);
+  }
+};
+
+/** Compra de um pacote de respostas de IA (saldo da carteira ou Asaas). Só dono/administrador da conta. */
+exports.includedPurchase = async (req, res, next) => {
+  try {
+    const store = require('../services/telecomStoreService');
+    const b = req.body || {};
+    const pack = (await store.listPublic()).find((p) => p.id === String(b.packId || ''));
+    if (!pack || pack.kind !== 'ia') return res.status(404).json({ error: 'Pacote de respostas não encontrado.' });
+    res.status(201).json(await store.purchase({ accountId: req.userId, packId: pack.id, method: b.method, cpfCnpj: b.cpfCnpj }));
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 };
