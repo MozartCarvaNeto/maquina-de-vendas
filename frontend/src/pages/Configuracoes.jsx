@@ -49,6 +49,7 @@ export default function Configuracoes() {
   const [placesKey, setPlacesKey] = useState('');
   const [aiSaving, setAiSaving] = useState(false);
   const [configuredAiProviders, setConfiguredAiProviders] = useState([]);
+  const [includedAi, setIncludedAi] = useState(null);
   const [configuredSettings, setConfiguredSettings] = useState([]);
   const [configuredAiDetails, setConfiguredAiDetails] = useState({});
   const [messages, setMessages] = useState({});
@@ -62,6 +63,7 @@ export default function Configuracoes() {
       const { data } = await api.get('/settings/ai');
       setConfiguredAiProviders(data.providers || []);
       setConfiguredAiDetails(data.details || {});
+      api.get('/settings/ai/included').then((r) => setIncludedAi(r.data)).catch(() => setIncludedAi(null));
     } catch (error) {
       setLoadError(error.response?.data?.error || 'Não foi possível carregar as integrações salvas. Verifique se o backend está rodando.');
     }
@@ -874,7 +876,13 @@ export default function Configuracoes() {
 
         <div className="card">
           <h3>🤖 Inteligência Artificial</h3>
-          <p className="card-desc">Configure quantos provedores quiser. Cada campanha escolhe qual usar.</p>
+          {includedAi?.available && configuredAiProviders.length === 0 && (
+            <div className="env-banner" style={{ background: '#ecfdff', color: '#0077b6', marginBottom: 12 }}>
+              ✅ <strong>A IA já está incluída no seu plano</strong>: não precisa cadastrar chave nenhuma. Neste mês você usou {includedAi.used} de {includedAi.limit} respostas.
+              {includedAi.remaining === 0 && ' O limite acabou: cadastre a sua chave abaixo para continuar sem limite.'}
+            </div>
+          )}
+          <p className="card-desc">{includedAi?.available ? 'Opcional: cadastre a sua própria chave para usar sem limite mensal.' : 'Configure quantos provedores quiser. Cada campanha escolhe qual usar.'}</p>
 
           {configuredAiProviders.length > 0 && (
             <ul className="ai-provider-list">

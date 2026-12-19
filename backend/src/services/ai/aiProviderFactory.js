@@ -29,7 +29,7 @@ const AI_PROVIDER_REGISTRY = {
  * Retorna null se nenhum provedor de IA estiver configurado (atendimento
  * fica então 100% manual, sem bot automático).
  */
-async function getActiveAiProvider(userId, overrideProviderName) {
+async function buildProviderFromSettings(userId, overrideProviderName) {
   const settings = await prisma.setting.findMany({
     where: { userId, category: 'ai', isActive: true }
   });
@@ -56,6 +56,20 @@ async function getActiveAiProvider(userId, overrideProviderName) {
 }
 
 /**
+ * Retorna a instância do provedor de IA a ser usado para uma campanha.
+ * Se a campanha tiver "aiProviderOverride" definido, usa esse provedor
+ * específico. Caso contrário, usa o primeiro provedor de IA ativo
+ * configurado na conta do usuário.
+ * Sem chave própria, usa a "IA incluída" da plataforma (com limite mensal) quando ela existe.
+ * Retorna null se nada estiver disponível (atendimento fica 100% manual, sem bot automático).
+ */
+async function getActiveAiProvider(userId, overrideProviderName) {
+  const own = await buildProviderFromSettings(userId, overrideProviderName);
+  if (own) return own;
+  return require('./platformAiService').providerFor(userId);
+}
+
+/**
  * Lista quais provedores de IA o usuário já configurou (sem expor segredos).
  * Usado pelo frontend para popular o dropdown de "IA da campanha".
  */
@@ -67,4 +81,4 @@ async function listConfiguredAiProviders(userId) {
   return [...new Set(settings.map((s) => s.provider))];
 }
 
-module.exports = { getActiveAiProvider, listConfiguredAiProviders, AI_PROVIDER_REGISTRY };
+module.exports = { getActiveAiProvider, buildProviderFromSettings, listConfiguredAiProviders, AI_PROVIDER_REGISTRY };

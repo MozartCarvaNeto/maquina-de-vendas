@@ -75,6 +75,7 @@ const app = express();
 app.set('trust proxy', env.trustProxy);
 const server = http.createServer(app);
 
+app.use(require('./middlewares/securityHeaders'));
 app.use(cors({ origin: env.frontendUrl, credentials: true }));
 // Emissor de NF-e (serviço Python): ANTES dos leitores de corpo, para o upload do certificado passar direto.
 app.use('/nfe-app', require('./middlewares/nfeProxy'));

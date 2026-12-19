@@ -9,6 +9,7 @@ import './Sidebar.css';
 
 const MENU_ITEMS = [
   { path: '/', label: '📊 Dashboard', end: true, adminOnly: false },
+  { path: '/comecar', label: '🚀 Começar (passo a passo)', feature: ['contatos'], adminOnly: true, hideForPlatformAdmin: true },
   { path: '/chat', label: '💬 Chat', feature: ['chat'], adminOnly: false },
   { path: '/telefone', label: '☎️ Telefone WhatsApp', feature: ['chat'], adminOnly: false },
   { path: '/crm', label: '📋 CRM', feature: ['crm'], adminOnly: false },

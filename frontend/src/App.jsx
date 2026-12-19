@@ -20,6 +20,7 @@ import FeatureRoute from './components/auth/FeatureRoute';
 import Admin from './pages/Admin';
 import Assinatura from './pages/Assinatura';
 import Dashboard from './pages/Dashboard';
+import Comecar from './pages/Comecar';
 import Chat from './pages/Chat';
 import CRM from './pages/CRM';
 import Campanhas from './pages/Campanhas';
@@ -66,6 +67,7 @@ export default function App() {
           }
         >
           <Route index element={<Dashboard />} />
+          <Route path="comecar" element={<FeatureRoute feature="contatos"><Comecar /></FeatureRoute>} />
           <Route path="chat" element={<FeatureRoute feature="chat"><Chat /></FeatureRoute>} />
           <Route path="telefone" element={<FeatureRoute feature="chat"><TelefoneWeb /></FeatureRoute>} />
           <Route path="crm" element={<FeatureRoute feature="crm"><CRM /></FeatureRoute>} />

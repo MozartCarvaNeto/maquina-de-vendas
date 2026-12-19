@@ -9,6 +9,7 @@ router.use(auth);
 
 // Leitura: qualquer membro logado (Campanhas e Agente IA precisam saber quais IAs existem).
 router.get('/', aiSettingsController.listMyProviders);
+router.get('/included', aiSettingsController.includedStatus);
 
 // Alterar chaves: só dono/administrador.
 router.get('/providers', requireRole(['owner', 'admin']), aiSettingsController.listAvailableProviders);

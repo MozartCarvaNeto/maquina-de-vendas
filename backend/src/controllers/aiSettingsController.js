@@ -14,6 +14,15 @@ exports.listAvailableProviders = async (req, res, next) => {
   }
 };
 
+/** IA incluída pela plataforma: disponível? quanto do limite mensal já foi usado? */
+exports.includedStatus = async (req, res, next) => {
+  try {
+    res.json(await require('../services/ai/platformAiService').status(req.userId));
+  } catch (error) {
+    next(error);
+  }
+};
+
 /**
  * Qualquer membro da conta enxerga QUAIS provedores existem (a tela de Campanhas precisa disso para
  * montar o seletor). Só dono/administrador recebe também os detalhes (modelo, endereço, final da chave).

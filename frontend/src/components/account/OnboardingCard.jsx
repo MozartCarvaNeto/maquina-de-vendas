@@ -16,6 +16,7 @@ export default function OnboardingCard() {
         <h3 style={{ margin: 0 }}>Comece por aqui · {data.done} de {data.total} passos</h3>
         <button className="btn-outline" onClick={dismiss}>Ocultar</button>
       </div>
+      <p className="acc-muted" style={{ margin: '6px 0' }}>Prefere ser guiado? O <a href="/comecar" onClick={(e) => { e.preventDefault(); navigate('/comecar'); }}><strong>assistente de início</strong></a> cria seu atendente de IA, conecta o WhatsApp e liga o robô em 3 minutos.</p>
       <div className="acc-bar" style={{ margin: '8px 0' }}><div style={{ width: `${data.percent}%` }} /></div>
       <ul className="acc-steps">
         {data.steps.map((s) => (
